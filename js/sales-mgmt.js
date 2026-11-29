@@ -169,6 +169,16 @@ function calculateSystemTotals() {
         }
     });
 
+    // 【追加】前の日の会計を今日返金した分は、履歴から消えるだけで今日の現金が減らない。
+    // 返金の控え（日報用）から、今日返した現金・キャッシュレス分を差し引く
+    try {
+        if (typeof dailyReportRefundsFromOtherDays === 'function') {
+            const rf = dailyReportRefundsFromOtherDays();
+            cashSales -= rf.cash;
+            cashlessTotal -= rf.cashless;
+        }
+    } catch (e) { /* 無視 */ }
+
     calculatedSystemTotal = startCash + cashSales;
 
     const setText = (id, text) => { const el = document.getElementById(id); if (el) el.innerText = text; };
@@ -303,6 +313,10 @@ function performCloseBusiness(diff) {
     if (closingBusinessNow) return;
     closingBusinessNow = true;
     setTimeout(() => { closingBusinessNow = false; }, 3000);
+    // 【追加】日報（精算レシート・決済端末日計・部門別商品別）をCSV保存＆あとから再発行できるよう記録する
+    // （画面の入力欄がまだ残っているうちに、数えた枚数なども一緒に記録する）
+    try { if (typeof dailyReportOnClose === 'function') dailyReportOnClose(diff); } catch (e) { console.warn('日報の保存に失敗しました:', e); }
+
     localStorage.setItem('pos_business_closed', 'true');
 
     if (diff !== 0) {
