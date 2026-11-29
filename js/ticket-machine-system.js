@@ -236,7 +236,7 @@
 
         @media (max-width:700px) and (min-height:521px) {
             #ticket-machine-root .tm-body { flex-direction:column; padding:10px 10px 0; gap:0; }
-            #ticket-machine-root .tm-left { flex:1 1 auto; gap:10px; padding-bottom:10px; }
+            #ticket-machine-root .tm-left { flex:1 1 0; min-height:0; gap:10px; padding-bottom:10px; }
             #ticket-machine-root .tm-cart { flex:0 0 auto; min-width:0; max-width:none; max-height:none; margin:0 -10px; border-left:none; border-right:none; border-bottom:none; border-radius:14px 14px 0 0; box-shadow:0 -4px 14px rgba(0,0,0,.14); }
             #ticket-machine-root .tm-cart-h { min-height:48px; cursor:pointer; -webkit-user-select:none; user-select:none; }
             #ticket-machine-root .tm-cart:not(.open) .tm-cart-h { border-bottom:none; }
