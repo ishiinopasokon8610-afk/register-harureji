@@ -1,6 +1,6 @@
 {
   "name": "ハイテク音声レジスター",
-  "short_name": "音声レジ",
+  "short_name": "haruレジ",
   "start_url": "./index.html",
   "display": "fullscreen",
   "display_override": ["fullscreen", "standalone"],

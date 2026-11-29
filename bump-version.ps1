@@ -19,4 +19,4 @@ function Bump($file, $pattern) {
 }
 
 Bump 'sw.js' "(const CACHE_VERSION = 'v)(\d+)(')"
-Bump 'update-notification-system.js' "(const APP_VERSION = 'v\d+\.\d+\.)(\d+)(')"
+Bump 'js\update-notification-system.js' "(const APP_VERSION = 'v\d+\.\d+\.)(\d+)(')"

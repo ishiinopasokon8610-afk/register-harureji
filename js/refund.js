@@ -133,6 +133,9 @@ function finalizeRefundDeletion() {
             // （高額商品を買ってポイントだけ得てすぐ返金する、というポイント不正取得を防ぐため）
             reverseRefundPoints(targetItem);
 
+            // 【追加】履歴から消える前に、返金した取引を日報用に控えておく（返品の件数・金額を日報に出すため）
+            try { if (typeof dailyReportLogRefund === 'function') dailyReportLogRefund(targetItem); } catch (e) { console.warn('返金の控えの保存に失敗しました:', e); }
+
             historyData.splice(selectedRefundIndex, 1);
             localStorage.setItem('pos_history', JSON.stringify(historyData));
             if (typeof window.haruPosBackupNow === 'function') window.haruPosBackupNow();
