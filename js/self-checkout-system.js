@@ -14,7 +14,7 @@
 //   ・「お会計へ進む」を押すと、注文番号とバーコード（SC123456 のような形）が出る。
 //     お客様はそれをレジの店員に見せる。
 //   ・レジで会計が終わると「ありがとうございました」が出て、自動で最初の画面に戻る。
-//   ・画面の左下の 🔒 から、店長認証をしないと、セルフレジ画面を終了できない。
+//   ・画面の左下の 🔒 から、店員認証（担当者バーコード）をしないと、セルフレジ画面を終了できない。
 //
 // ■ レジ（店員）側
 //   ・セルフレジから注文が届くと、音と読み上げでお知らせし、レジ画面の右下に
@@ -295,7 +295,7 @@
                 <div><button type="button" class="sc-iconbtn" id="sc-fs-btn">⛶ 全画面</button></div>
             </div>
             <div id="sc-view" style="flex:1;min-height:0;display:flex;flex-direction:column;"></div>
-            <button type="button" class="sc-lock" id="sc-lock-btn" title="終了（店長認証）">🔒</button>`;
+            <button type="button" class="sc-lock" id="sc-lock-btn" title="終了（店員認証）">🔒</button>`;
         document.body.appendChild(root);
         root.querySelector('#sc-lock-btn').addEventListener('click', requestExit);
         root.querySelector('#sc-fs-btn').addEventListener('click', () => {
@@ -480,7 +480,7 @@
             say('かーど の ばーこーど を よみとって ください');
             $('sc-card-area').innerHTML = `
                 <div style="width:100%;max-width:480px;">
-                    <input type="text" id="sc-card-input" class="sc-input" inputmode="numeric" autocomplete="off"
+                    <input type="text" id="sc-card-input" class="sc-input" inputmode="none" autocomplete="off"
                            placeholder="ポイントカードのバーコードを読み取る">
                     <div class="sc-msg" id="sc-msg"></div>
                     <button type="button" class="sc-btn gray" id="sc-card-skip">カードなしで進む</button>
@@ -578,7 +578,7 @@
                 </div>
                 <div class="sc-right">
                     <div class="sc-panel">
-                        <input type="text" id="sc-scan-input" class="sc-input" inputmode="numeric" autocomplete="off"
+                        <input type="text" id="sc-scan-input" class="sc-input" inputmode="none" autocomplete="off"
                                placeholder="バーコードを読み取る（または番号を入力して Enter）">
                         <div class="sc-msg" id="sc-msg"></div>
                         <button type="button" class="sc-btn blue" id="sc-cam-btn">📷 カメラで読み取る</button>
@@ -652,13 +652,11 @@
     function focusScanInput() {
         const input = $('sc-scan-input') || $('sc-card-input');
         if (!input || document.activeElement === input) return;
-        // 指で操作する端末では、キーボードが勝手に出ないようにする（欄をもう一度タップすると数字キーボードが出る）
-        const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
-        if (coarse && !input.dataset.scKb) {
+        // セルフレジ中は、ソフトウェアキーボードを出さない（バーコードスキャナー・カード読み取りで入力する）。
+        // 欄をタップしても出ない。※店長認証の入力欄は別の画面なので、これまでどおりキーボードが出る
+        if (!input.dataset.scKb) {
             input.dataset.scKb = '1';
             input.setAttribute('inputmode', 'none');
-            input.addEventListener('pointerdown', () => { input.setAttribute('inputmode', 'numeric'); input.blur(); });
-            input.addEventListener('blur', () => { setTimeout(() => { if (document.activeElement !== input) input.setAttribute('inputmode', 'none'); }, 300); });
         }
         try { input.focus({ preventScroll: true }); } catch (e) { input.focus(); }
     }
@@ -671,7 +669,7 @@
     setInterval(() => {
         if (!isSelfMode() || (S.view !== 'scan' && S.view !== 'card')) return;
         // 商品一覧・店長認証・確認などの画面が出ている間は、選び直さない
-        if (['sc-picker', 'manager-auth-modal', 'custom-confirm-modal', 'haru-issued-modal'].some(isOverlayShown)) return;
+        if (['sc-picker', 'manager-auth-modal', 'haru-staff-auth-modal', 'custom-confirm-modal', 'haru-issued-modal'].some(isOverlayShown)) return;
         focusScanInput();
     }, 500);
 
@@ -950,9 +948,18 @@
         if (typeof goHome === 'function') goHome();
     }
 
-    // 終了には店長認証が必要
+    // 終了には店員認証（担当者バーコード）が必要。staff-auth-system.js が無い場合だけ、従来の店長認証にする
     function requestExit() {
         sound('click');
+        if (window.haruStaffAuth && typeof window.haruStaffAuth.request === 'function') {
+            window.haruStaffAuth.request({
+                title: '店員認証',
+                desc: 'セルフレジを終了するには、店員のバーコードをスキャンするか、入力してください。',
+                speak: 'てんいん にんしょう',
+                onSuccess: () => exitSelfCheckout()
+            });
+            return;
+        }
         lockManagerNow(); // 認証済みのままでも、必ずもう一度店長認証を求める
         if (typeof requestManagerAuth === 'function') {
             setTimeout(() => requestManagerAuth(EXIT_TARGET), 60);

@@ -26,6 +26,7 @@
 
     let items = [], genre = 'すべて', view = 'menu', lastTouch = Date.now(), doneTimer = null, lastOrder = null;
     let fsAskedAt = 0, fsDenied = false;
+    let cartOpen = false;   // スマホ縦：下のカート（ご注文内容）を広げているか
 
     const $ = id => document.getElementById(id);
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -114,6 +115,8 @@
         #ticket-machine-root, #tm-touch-guide { font-family:"Noto Sans JP","Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Meiryo",sans-serif; }
         #ticket-machine-root { position:fixed; inset:0; z-index:1900; display:none; flex-direction:column; background:var(--tm-bg); color:var(--tm-ink); }
         #ticket-machine-root * { box-sizing:border-box; }
+        #ticket-machine-root { -webkit-text-size-adjust:100%; text-size-adjust:100%; }
+        #ticket-machine-root .tm-grid, #ticket-machine-root .tm-lines, #ticket-machine-root .tm-center, #ticket-machine-root .tm-tabs { overscroll-behavior:contain; }
         #ticket-machine-root button { font-family:inherit; touch-action:manipulation; -webkit-tap-highlight-color:transparent; }
         #ticket-machine-root button:focus-visible { outline:3px solid #7fb3ea; outline-offset:2px; }
 
@@ -142,7 +145,11 @@
         #ticket-machine-root .tm-empty { grid-column:1/-1; padding:48px 0; text-align:center; color:var(--tm-muted); }
 
         #ticket-machine-root .tm-cart { flex:1; min-width:280px; max-width:420px; display:flex; flex-direction:column; background:var(--tm-panel); color:var(--tm-ink); border:1px solid var(--tm-line); border-radius:6px; overflow:hidden; }
-        #ticket-machine-root .tm-cart-h { flex:0 0 auto; padding:14px 16px; font-size:17px; font-weight:700; color:var(--tm-ink); border-bottom:1px solid var(--tm-line); }
+        #ticket-machine-root .tm-cart-h { flex:0 0 auto; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:14px 16px; font-size:17px; font-weight:700; color:var(--tm-ink); border-bottom:1px solid var(--tm-line); }
+        #ticket-machine-root .tm-hd-r { display:none; align-items:center; gap:10px; }
+        #ticket-machine-root .tm-badge { min-width:26px; height:26px; padding:0 8px; border-radius:13px; background:var(--tm-btn); color:#fff; font-size:14px; font-weight:700; line-height:26px; text-align:center; font-variant-numeric:tabular-nums; }
+        #ticket-machine-root .tm-chev { font-style:normal; font-size:14px; color:var(--tm-muted); transition:transform .2s; }
+        #ticket-machine-root .tm-cart.open .tm-chev { transform:rotate(180deg); }
         #ticket-machine-root .tm-lines { flex:1; min-height:60px; overflow-y:auto; padding:0 16px; }
         #ticket-machine-root .tm-line { display:flex; align-items:center; gap:8px; padding:12px 0; border-bottom:1px solid var(--tm-line2); font-weight:600; color:var(--tm-ink); }
         #ticket-machine-root .tm-line:last-child { border-bottom:none; }
@@ -184,15 +191,79 @@
         @keyframes tm-pulse { 0% { transform:scale(.7); opacity:1; } 100% { transform:scale(1.35); opacity:0; } }
         @media (prefers-reduced-motion: reduce) { #tm-touch-guide .ring { animation:none; } }
 
-        @media (max-width:700px) {
-            #ticket-machine-root .tm-top { padding:0 14px; height:56px; }
-            #ticket-machine-root .tm-title { font-size:18px; }
-            #ticket-machine-root .tm-steps { gap:12px; }
+        /* ===== スマホ対応 =====
+           A: 幅700px以下（スマホ縦）／高さ520px以下（スマホ横）：ヘッダー・文字・ボタンを小さめに、🔒を右上へ
+           B: スマホ縦：商品を広く見せ、ご注文内容は下に固定（タップで広げる）
+           C: スマホ横：左に商品・右にご注文内容（高さが低いので全体を詰める） */
+        @media (max-width:700px), (max-height:520px) {
+            #ticket-machine-root .tm-top { height:52px; padding:0 64px 0 14px; gap:10px; }
+            #ticket-machine-root .tm-title { font-size:17px; letter-spacing:.04em; white-space:nowrap; }
+            #ticket-machine-root .tm-steps { gap:10px; justify-content:flex-end; }
+            #ticket-machine-root .tm-steps li { font-size:13px; gap:6px; white-space:nowrap; }
+            #ticket-machine-root .tm-steps li b { width:22px; height:22px; font-size:12px; }
             #ticket-machine-root .tm-steps li:not(.cur) span { display:none; }
-            #ticket-machine-root .tm-body { flex-direction:column; padding:12px 12px 64px; gap:12px; }
-            #ticket-machine-root .tm-cart { flex:0 0 auto; max-height:46%; min-width:0; max-width:none; }
-            #ticket-machine-root .tm-grid { grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); }
-            #ticket-machine-root .tm-panel { padding:20px 18px; }
+            /* 🔒は下から右上へ（画面の下を商品・ボタンに使うため） */
+            #ticket-machine-root .tm-lock { left:auto; right:10px; top:4px; bottom:auto; width:44px; height:44px; color:#fff; }
+
+            #ticket-machine-root .tm-body { padding:10px; gap:10px; }
+            #ticket-machine-root .tm-tabs { scrollbar-width:none; }
+            #ticket-machine-root .tm-tabs::-webkit-scrollbar { display:none; }
+            #ticket-machine-root .tm-tabs button { min-height:44px; padding:0 16px; font-size:15px; }
+            #ticket-machine-root .tm-grid { grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); gap:10px; }
+            html body #ticket-machine-root .tm-grid .tm-item { min-height:96px !important; }
+            #ticket-machine-root .tm-item img { aspect-ratio:3/2; }
+            #ticket-machine-root .tm-item .ib { padding:8px 10px 10px; gap:6px; }
+            #ticket-machine-root .tm-item .nm { font-size:14px; -webkit-line-clamp:3; }
+            #ticket-machine-root .tm-item .pr { font-size:17px; }
+
+            #ticket-machine-root .tm-cart-h { padding:10px 14px; font-size:16px; }
+            #ticket-machine-root .tm-lines { padding:0 14px; }
+            #ticket-machine-root .tm-line button { width:40px; height:40px; }
+            #ticket-machine-root .tm-foot { padding:10px 14px 12px; gap:8px; }
+            #ticket-machine-root .tm-total .c { font-size:15px; }
+            #ticket-machine-root .tm-total .s { font-size:28px; }
+            #ticket-machine-root .tm-btn { min-height:52px; font-size:17px; }
+            #ticket-machine-root .tm-btn.gray { min-height:44px; font-size:15px; }
+
+            /* 確認・番号の画面：内容が長くても上が切れないようにし、ボタンが隠れないよう明細だけをスクロールさせる */
+            #ticket-machine-root .tm-center { padding:12px; justify-content:flex-start; }
+            #ticket-machine-root .tm-panel { margin:auto 0; padding:18px 16px; gap:12px; }
+            #ticket-machine-root .tm-panel h2 { font-size:20px; }
+            #ticket-machine-root .tm-panel .sub { font-size:14px; }
+            #ticket-machine-root .tm-guide { font-size:18px; }
+            #ticket-machine-root .tm-clines { min-height:72px; max-height:calc(100vh - 430px); max-height:calc(100dvh - 430px); overflow-y:auto; overscroll-behavior:contain; }
+        }
+
+        @media (max-width:700px) and (min-height:521px) {
+            #ticket-machine-root .tm-body { flex-direction:column; padding:10px 10px 0; gap:0; }
+            #ticket-machine-root .tm-left { flex:1 1 auto; gap:10px; padding-bottom:10px; }
+            #ticket-machine-root .tm-cart { flex:0 0 auto; min-width:0; max-width:none; max-height:none; margin:0 -10px; border-left:none; border-right:none; border-bottom:none; border-radius:14px 14px 0 0; box-shadow:0 -4px 14px rgba(0,0,0,.14); }
+            #ticket-machine-root .tm-cart-h { min-height:48px; cursor:pointer; -webkit-user-select:none; user-select:none; }
+            #ticket-machine-root .tm-cart:not(.open) .tm-cart-h { border-bottom:none; }
+            #ticket-machine-root .tm-hd-r { display:inline-flex; }
+            #ticket-machine-root .tm-lines { display:none; flex:0 0 auto; max-height:30vh; max-height:30dvh; }
+            #ticket-machine-root .tm-cart.open .tm-lines { display:block; }
+            #ticket-machine-root .tm-foot { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; padding-bottom:calc(12px + env(safe-area-inset-bottom, 0px)); }
+            #ticket-machine-root .tm-foot .tm-total { grid-column:1/-1; }
+            #ticket-machine-root .tm-foot .tm-btn { padding:0 8px; letter-spacing:0; line-height:1.25; }
+            #ticket-machine-root .tm-foot .tm-btn.gray { padding:0 12px; font-size:13px; }
+        }
+
+        @media (max-height:520px) {
+            #ticket-machine-root .tm-top { height:44px; }
+            #ticket-machine-root .tm-lock { top:0; }
+            #ticket-machine-root .tm-cart { flex:0 0 36%; min-width:220px; max-width:320px; }
+            #ticket-machine-root .tm-cart-h { padding:6px 12px; font-size:15px; }
+            #ticket-machine-root .tm-foot { padding:8px 12px 10px; gap:6px; }
+            #ticket-machine-root .tm-total .s { font-size:22px; }
+            #ticket-machine-root .tm-btn { min-height:44px; font-size:16px; }
+            #ticket-machine-root .tm-btn.gray { min-height:38px; font-size:14px; }
+            #ticket-machine-root .tm-panel { padding:12px 16px; gap:8px; }
+            #ticket-machine-root .tm-panel h2 { font-size:17px; }
+            #ticket-machine-root .tm-numbox { padding:6px 12px; }
+            #ticket-machine-root .tm-num { font-size:min(22vh,88px); }
+            #ticket-machine-root .tm-guide { font-size:16px; }
+            #ticket-machine-root .tm-clines { max-height:calc(100vh - 280px); max-height:calc(100dvh - 280px); }
         }
         `;
         document.head.appendChild(st);
@@ -239,12 +310,19 @@
         if (view === 'confirm') return renderConfirm(host);
         if (view === 'done') return renderDone(host);
         host.innerHTML = '<div class="tm-body"><div class="tm-left"><div class="tm-tabs"></div><div class="tm-grid"></div></div>' +
-            '<div class="tm-cart"><div class="tm-cart-h">ご注文内容</div><div class="tm-lines"></div>' +
+            '<div class="tm-cart' + (cartOpen ? ' open' : '') + '"><div class="tm-cart-h" id="tm-cart-h" role="button" aria-expanded="' + cartOpen + '"><span>ご注文内容</span><span class="tm-hd-r"><b class="tm-badge"></b><i class="tm-chev">▲</i></span></div><div class="tm-lines"></div>' +
             '<div class="tm-foot"><div class="tm-total"><span class="c"></span><span class="s"></span></div>' +
             '<button type="button" class="tm-btn" id="tm-next">注文内容の確認へ進む</button>' +
             '<button type="button" class="tm-btn gray" id="tm-clear">最初からやり直す</button></div></div></div>';
         $('tm-next').addEventListener('click', () => { sound('click'); view = 'confirm'; render(); say('ごちゅうもん ないよう を ごかくにん ください'); });
         $('tm-clear').addEventListener('click', () => { sound('click'); items = []; renderCart(); });
+        // スマホ縦：ご注文内容の見出しをタップすると、下のカートが広がる／たたまれる
+        $('tm-cart-h').addEventListener('click', () => {
+            if (!window.matchMedia('(max-width:700px) and (min-height:521px)').matches) return;
+            sound('click'); cartOpen = !cartOpen;
+            const c = root().querySelector('.tm-cart'); if (c) c.classList.toggle('open', cartOpen);
+            $('tm-cart-h').setAttribute('aria-expanded', String(cartOpen));
+        });
         renderMenu();
         renderCart();
     }
@@ -302,11 +380,13 @@
         });
         r.querySelector('.tm-total .c').textContent = '合計 ' + count() + '点';
         r.querySelector('.tm-total .s').textContent = yen(sum());
+        const bd = r.querySelector('.tm-badge');
+        if (bd) { bd.textContent = String(count()); bd.style.display = items.length ? '' : 'none'; }
         $('tm-next').disabled = !items.length;
     }
 
     function renderConfirm(host) {
-        host.innerHTML = '<div class="tm-center"><div class="tm-panel"><h2>ご注文内容の確認</h2><p class="sub">この内容でよろしければ「注文する」を押してください。</p><div>' +
+        host.innerHTML = '<div class="tm-center"><div class="tm-panel"><h2>ご注文内容の確認</h2><p class="sub">この内容でよろしければ「注文する」を押してください。</p><div class="tm-clines">' +
             items.map(i => `<div class="tm-line"><div class="n">${esc(i.name)} × ${i.qty}</div><div class="p">${yen(i.price * i.qty)}</div></div>`).join('') +
             `</div><div class="tm-total"><span class="c">合計 ${count()}点</span><span class="s">${yen(sum())}</span></div><div class="tm-msg" id="tm-msg"></div>` +
             '<button type="button" class="tm-btn" id="tm-send">注文する（番号を発行）</button>' +
@@ -353,7 +433,7 @@
 
     function reset() {
         clearTimeout(doneTimer);
-        items = []; genre = 'すべて'; view = 'menu'; lastOrder = null; lastTouch = Date.now();
+        items = []; genre = 'すべて'; view = 'menu'; lastOrder = null; cartOpen = false; lastTouch = Date.now();
         render();
     }
 
