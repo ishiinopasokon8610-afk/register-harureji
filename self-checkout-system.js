@@ -648,13 +648,32 @@
         publishLive(false);
     }
 
+    // スキャン欄（会員カードの欄も）を、いつも自動で選んだ状態にする
     function focusScanInput() {
-        // スマホ等（指で操作する端末）では、キーボードが勝手に出ないよう自動のフォーカスはしない
+        const input = $('sc-scan-input') || $('sc-card-input');
+        if (!input || document.activeElement === input) return;
+        // 指で操作する端末では、キーボードが勝手に出ないようにする（欄をもう一度タップすると数字キーボードが出る）
         const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
-        const input = $('sc-scan-input');
-        if (!input || coarse) return;
+        if (coarse && !input.dataset.scKb) {
+            input.dataset.scKb = '1';
+            input.setAttribute('inputmode', 'none');
+            input.addEventListener('pointerdown', () => { input.setAttribute('inputmode', 'numeric'); input.blur(); });
+            input.addEventListener('blur', () => { setTimeout(() => { if (document.activeElement !== input) input.setAttribute('inputmode', 'none'); }, 300); });
+        }
         try { input.focus({ preventScroll: true }); } catch (e) { input.focus(); }
     }
+
+    function isOverlayShown(id) {
+        const el = $(id);
+        return !!el && getComputedStyle(el).display !== 'none';
+    }
+
+    setInterval(() => {
+        if (!isSelfMode() || (S.view !== 'scan' && S.view !== 'card')) return;
+        // 商品一覧・店長認証・確認などの画面が出ている間は、選び直さない
+        if (['sc-picker', 'manager-auth-modal', 'custom-confirm-modal', 'haru-issued-modal'].some(isOverlayShown)) return;
+        focusScanInput();
+    }, 500);
 
     // 画面のどこかを押してもスキャナーの入力欄に戻す（スキャナー用。ボタン・入力欄を押した時は除く）
     document.addEventListener('click', (e) => {
@@ -1028,7 +1047,7 @@
     }
 
     function isRegisterSide() {
-        if (isSelfMode()) return false;
+        if (isSelfMode() || localStorage.getItem('pos_sync_ticket_mode') === '1') return false;
         if (isActiveScreen('customer-screen')) return false; // 客用画面の端末は受け取らない
         return true;
     }

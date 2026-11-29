@@ -67,6 +67,14 @@
       return false;
     }
   }
+  // この端末が券売機（ticket-machine-system.js）の画面かどうか
+  function isTicketMode() {
+    try {
+      return localStorage.getItem("pos_sync_ticket_mode") === "1";
+    } catch (e) {
+      return false;
+    }
+  }
   function isActiveScreen(id) {
     var e = $(id);
     return !!(e && e.classList.contains("active"));
@@ -122,6 +130,7 @@
     return (
       (lsGet(FLAG_KEY) === "1" || isActiveScreen("register-screen")) &&
       !isSelfMode() &&
+      !isTicketMode() &&
       !isCustomerDisplay() &&
       !isActiveScreen("customer-screen")
     );
@@ -495,7 +504,7 @@
       : "";
     o.innerHTML =
       "<div>" +
-      '<div class="guide" style="margin-top:0">セルフレジお会計は</div>' +
+      '<div class="guide" style="margin-top:0">' + (isTicketMode() ? "お会計番号は" : "セルフレジお会計は") + "</div>" +
       '<div class="num">' + esc(callNo) + "</div>" +
       '<div class="guide">番です</div>' +
       guide +
@@ -508,7 +517,7 @@
     setTimeout(function () {
       if (!$("haru-callno-overlay")) return;
       say(
-        "せるふ れじ おかいけい は " + digitsKana(callNo) + " ばん です。" +
+        (isTicketMode() ? "おかいけい ばんごう は " : "せるふ れじ おかいけい は ") + digitsKana(callNo) + " ばん です。" +
           (registerNo ? " " + registerNo + " ばん れじ へ おすすみ ください" : "")
       );
     }, 3200);
@@ -814,7 +823,7 @@
 
     channel.publish = function (name, data) {
       try {
-        if (name === EV_ORDER && data && Array.isArray(data.items) && isSelfMode()) {
+        if (name === EV_ORDER && data && Array.isArray(data.items) && (isSelfMode() || isTicketMode())) {
           decorateOrder(data);
           recordIssued(data);
           // 【今回の修正】ここで自動化バーコード（SELF番号）を作って全体を同期するのをやめた。
@@ -846,7 +855,7 @@
       usedNos[d.callNo] = Date.now();
       // レジ側（セルフレジ端末・客用画面以外）：自分の一覧にバーコードを足す。
       // 足したあとは、レジの一覧（アーカイブ済みも含む）が正しい状態として同期される
-      if (!isSelfMode() && !isCustomerDisplay() && !isActiveScreen("customer-screen")) {
+      if (!isSelfMode() && !isTicketMode() && !isCustomerDisplay() && !isActiveScreen("customer-screen")) {
         publishOrderBarcode(d);
       }
       // 【変更】「◯番のお客様が来ます」の案内（モーダル・読み上げ）は不要になったため廃止

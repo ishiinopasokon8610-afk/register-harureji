@@ -29,7 +29,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // レジ画面以外の入力欄：もし以前の設定が残っていたら解除し、通常どおり表示させる
         document.querySelectorAll('input, textarea').forEach(input => {
-            if (!registerScreen.contains(input) && input.getAttribute('inputmode') === 'none') {
+            if (!registerScreen.contains(input) && !input.dataset.scKb && input.getAttribute('inputmode') === 'none') {
                 input.removeAttribute('inputmode');
             }
         });
@@ -52,7 +52,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (target.getAttribute('inputmode') !== 'none') {
                 target.setAttribute('inputmode', 'none');
             }
-        } else if (target.getAttribute('inputmode') === 'none') {
+        } else if (!target.dataset.scKb && target.getAttribute('inputmode') === 'none') {
             target.removeAttribute('inputmode');
         }
     });

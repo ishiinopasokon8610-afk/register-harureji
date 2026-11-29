@@ -27,7 +27,7 @@
 // ==========================================
 
 // ★リリースのたびに、この値を書き換えてください★
-const APP_VERSION = 'v3.0.67';
+const APP_VERSION = 'v3.0.68';
 
 // このファイル自身のURL（script要素のsrcから逆算する。
 // index.html側でファイル名を変更・移動していても追従できるようにするため）
@@ -120,7 +120,7 @@ function isBadgeHiddenScreen() {
         if (typeof isCustomerDisplayDevice === 'function' && isCustomerDisplayDevice()) return true;
         const cs = document.getElementById('customer-screen');
         if (cs && cs.classList.contains('active')) return true;
-        return ['touch-panel-overlay', 'seat-guide-overlay', 'self-checkout-root'].some(shown);
+        return ['touch-panel-overlay', 'seat-guide-overlay', 'self-checkout-root', 'ticket-machine-root'].some(shown);
     } catch (e) { return false; }
 }
 setInterval(() => {
@@ -252,6 +252,7 @@ function autoApplyUpdate(latestVersion) {
         if (isTouchPanelInUse()) { autoUpdateWaiting = false; return; }
         let busy = false;
         try { busy = (typeof cart !== 'undefined' && Array.isArray(cart) && cart.length > 0); } catch (e) {}
+        if (window.haruTicketMachine && window.haruTicketMachine.busy()) busy = true;   // 券売機で注文中は待つ
         if (busy) { setTimeout(tryNow, 5000); return; }
         try { sessionStorage.setItem(AUTO_UPDATE_DONE_KEY, latestVersion); sessionStorage.removeItem(UPDATE_CHECK_DISMISSED_KEY); } catch (e) {}
         showUpdateAvailableNotice(latestVersion);

@@ -391,7 +391,7 @@ function showAnalyticsBreakdown(kind) {
 
         return `
             <div style="margin-bottom:12px;">
-                <div style="display:flex; justify-content:space-between; font-size:13px; margin-bottom:4px;">
+                <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:2px 10px; font-size:13px; margin-bottom:4px;">
                     <span style="font-weight:${isBest ? 'bold' : 'normal'}; color:${isBest ? '#1a237e' : '#333'};">${isBest ? '🥇 ' : ''}${safeName(label)}</span>
                     <span style="color:#555;">${valueText}</span>
                 </div>

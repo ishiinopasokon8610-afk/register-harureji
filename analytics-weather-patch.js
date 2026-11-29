@@ -417,7 +417,7 @@ function renderHourlySalesChart(container) {
         const heightPct = Math.round((val / maxTotal) * 100);
         const hasSales = val > 0;
         return `
-            <div style="display:flex; flex-direction:column; align-items:center; flex:1; min-width:26px;">
+            <div style="display:flex; flex-direction:column; align-items:center; flex:1 0 auto; min-width:26px; padding:0 3px;">
                 <div style="font-size:10px; color:#555; margin-bottom:2px; height:14px; white-space:nowrap;">${hasSales ? '¥' + val.toLocaleString() : ''}</div>
                 <div style="width:100%; max-width:18px; height:110px; display:flex; align-items:flex-end; background:#f0f0f0; border-radius:3px 3px 0 0;">
                     <div style="width:100%; height:${heightPct}%; background:${hasSales ? '#00897b' : 'transparent'}; border-radius:3px 3px 0 0; transition:height 0.3s;"></div>

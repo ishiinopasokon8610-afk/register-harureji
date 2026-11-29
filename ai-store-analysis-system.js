@@ -662,7 +662,7 @@ ctx.scale(dpr, dpr);
 ctx.clearRect(0, 0, AI_CHART_LOGICAL_W, AI_CHART_LOGICAL_H);
 const values = Array.isArray(chart.values) ? chart.values : [];
 const labels = Array.isArray(chart.labels) ? chart.labels : [];
-const padding = { top: 14, right: 14, bottom: 26, left: 54 };
+const padding = { top: 14, right: 14, bottom: 26, left: 76 };
 const w = AI_CHART_LOGICAL_W - padding.left - padding.right;
 const h = AI_CHART_LOGICAL_H - padding.top - padding.bottom;
 const maxVal = Math.max(1, ...values, 0);
