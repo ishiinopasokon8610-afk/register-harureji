@@ -732,7 +732,6 @@
             '<div id="drs-term-rows"></div>' +
             '<div class="drs-btns">' +
             '<button class="drs-btn" id="drs-today-xlsx">📊 今日のExcelを出力</button>' +
-            '<button class="drs-btn sub" id="drs-today-csv">📄 今日のCSV</button>' +
             '<button class="drs-btn" id="drs-today-png">📷 今日のレシート写真（3枚）</button>' +
             '<button class="drs-btn sub" id="drs-open">🗂 過去の日報・再発行</button>' +
             '</div>' +
@@ -740,10 +739,6 @@
         screen.appendChild(p);
         document.getElementById('drs-today-xlsx').onclick = () => {
             downloadBook(buildReport(dateKeyOf(new Date()), currentOpt()));
-        };
-        document.getElementById('drs-today-csv').onclick = () => {
-            const r = buildReport(dateKeyOf(new Date()), currentOpt());
-            downloadCSV(r, 'all');
         };
         document.getElementById('drs-today-png').onclick = () => {
             const r = buildReport(dateKeyOf(new Date()), currentOpt());
