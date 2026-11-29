@@ -6,12 +6,13 @@
 //
 // 【この機能】レジ休止中でも、ほかの操作ができるようにする。
 //  ・休止中は、画面の右上に小さな「☕ レジ休止中」のボタンだけを出す
-//  ・そのボタンを押すと、スキャン画面（店員・店長のバーコードで休止を解除）が出る
-//  ・スキャン画面の右上の × を押すと、スキャン画面が閉じて、また右上のボタンに戻る
+//  ・そのボタンを押すと、レジ画面（#register）へ移動して、スキャン画面（店員・店長のバーコードで休止を解除）が出る
+//  ・スキャン画面の右上の × を押すと、ボタンを押す前にいた画面へ戻って、また右上のボタンに戻る
 //  ・客用の画面（「ただいまレジ休止中です」）は、これまでどおり
 //  ・タッチパネル・セルフレジ・券売機などの画面には、右上のボタンは出さない
-//  ・レジ画面そのものは、休止の意味がなくならないよう、これまでどおり全画面のスキャン画面にする。
-//    ただし右上の × を押すと、ホーム画面へ移動できる（→ ホームでは右上のボタンになる）
+//  ・レジ画面そのものは、休止の意味がなくならないよう、全画面のスキャン画面にする。
+//    その × を押すと、ボタンを押す前にいた画面へ戻る（レジ画面で休止にした場合はホーム画面）
+//    ※ボタンを押したとき、レジ画面へ移動せず、その場にスキャン画面を出したいときは、下の BADGE_JUMPS_TO_REGISTER を false にする
 //    ※レジ画面でも、他の画面と同じ「右上のボタン」にしたいときは、下の BLOCK_REGISTER_SCREEN を false にする
 //
 // ui.js の updatePauseUI() を安全にラップして実現する（ui.js・register.js は直接編集しない）。
@@ -21,10 +22,12 @@
     if (window.haruPauseBadge) return;
 
     const BLOCK_REGISTER_SCREEN = true;   // レジ画面では全画面のスキャン画面のままにする（false で他の画面と同じ扱い）
+    const BADGE_JUMPS_TO_REGISTER = true; // 右上のボタンを押したら、レジ画面（#register）へ移動する（false でその場にスキャン画面）
     const $ = id => document.getElementById(id);
 
     let expanded = false;       // スキャン画面を開いているか（右上のボタンを押した状態）
     let lastScreenId = '';
+    let returnScreenId = '';    // 右上のボタンを押す前にいた画面（× で戻る先）
 
     // ---------- 画面の部品 ----------
     function ensureStyle() {
@@ -102,10 +105,15 @@
 
         const activeScreen = document.querySelector('.screen.active');
         const screenId = activeScreen ? activeScreen.id : '';
-        if (screenId !== lastScreenId) { lastScreenId = screenId; expanded = false; }   // 画面を移ったら、ボタンに戻す
+        if (screenId !== lastScreenId) {                     // 画面を移ったら、ボタンに戻す
+            lastScreenId = screenId;
+            expanded = false;
+            if (screenId !== 'register-screen') returnScreenId = '';
+        }
 
         if (!isPaused()) {
             expanded = false;
+            returnScreenId = '';
             setDisplay(badge, 'none');
             setDisplay(closeBtn, 'none');
             return;
@@ -140,12 +148,24 @@
     // ---------- 操作 ----------
     function openScan() {
         try { if (typeof playSound === 'function') playSound('click'); } catch (e) { /* 無視 */ }
-        expanded = true;
-        sync();
-        setTimeout(() => {
+        const focusScan = () => {
             const input = $('pause-jan-input');
             if (input) { input.value = ''; try { input.focus(); } catch (e) { /* 無視 */ } }
-        }, 50);
+        };
+        if (BADGE_JUMPS_TO_REGISTER && typeof openRegister === 'function') {
+            // レジ画面（#register）へ移動する。スキャン画面は updatePauseUI() が出す。
+            const act = document.querySelector('.screen.active');
+            returnScreenId = (act && act.id !== 'register-screen') ? act.id : '';
+            // openRegister() の「いらっしゃいませ」の音声は、ここでは出さない
+            const originalSpeak = window.speak;
+            if (typeof originalSpeak === 'function') window.speak = function () {};
+            try { openRegister(); } finally { if (typeof originalSpeak === 'function') window.speak = originalSpeak; }
+            setTimeout(focusScan, 150);
+            return;
+        }
+        expanded = true;
+        sync();
+        setTimeout(focusScan, 50);
     }
 
     function closeScan() {
@@ -154,8 +174,11 @@
         if (input) input.value = '';
         const activeScreen = document.querySelector('.screen.active');
         if (BLOCK_REGISTER_SCREEN && activeScreen && activeScreen.id === 'register-screen') {
-            // レジ画面の × は、ホーム画面へ移動（ホームでは右上のボタンになる）
-            if (typeof showScreen === 'function') showScreen('home-screen');
+            // レジ画面の × は、右上のボタンを押す前にいた画面へ戻る（なければホーム画面）
+            const back = (returnScreenId && returnScreenId !== 'register-screen' && $(returnScreenId)) ? returnScreenId : 'home-screen';
+            returnScreenId = '';
+            if (back === 'home-screen') { try { window.location.hash = ''; } catch (e) { /* 無視 */ } }   // goHome() と同じ
+            if (typeof showScreen === 'function') showScreen(back);
         }
         expanded = false;
         sync();
