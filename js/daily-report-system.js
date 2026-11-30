@@ -641,7 +641,7 @@
         const r = buildReport(key, o);
         saveReport(r);
         downloadBook(r);
-        if (localStorage.getItem(AUTO_PNG_KEY) === '1') setTimeout(() => downloadAllPngs(r), 900);
+        setTimeout(() => downloadAllPngs(r), 900);   // Excelと一緒に、レシート写真3枚も必ず保存する
     };
 
     // ---------- 画面（売上管理画面のパネル／再発行ウィンドウ） ----------
@@ -725,29 +725,16 @@
         p.setAttribute('data-html2canvas-ignore', 'true');   // 精算レシートの写真には写さない
         p.innerHTML =
             '<h3>📑 日報・レシート（CSV／写真）</h3>' +
-            '<p class="drs-note">「本日の業務を終了」すると、Excel（xlsx）が自動で保存されます。あとからいつでも再発行できます。</p>' +
+            '<p class="drs-note">「本日の業務を終了」すると、Excel（xlsx）とレシート写真（3枚）が自動で保存されます。あとからいつでも再発行できます。</p>' +
             '<p class="drs-note" id="drs-refund-count"></p>' +
             '<div style="font-weight:700;margin:6px 0 2px;color:#222">決済端末の日計と照合（任意）</div>' +
             '<p class="drs-note">端末の日計（集計）レシートの金額を入れると、レジ側の売上と合っているか確認できます。</p>' +
             '<div id="drs-term-rows"></div>' +
             '<div class="drs-btns">' +
-            '<button class="drs-btn" id="drs-today-xlsx">📊 今日のExcelを出力</button>' +
-            '<button class="drs-btn" id="drs-today-png">📷 今日のレシート写真（3枚）</button>' +
             '<button class="drs-btn sub" id="drs-open">🗂 過去の日報・再発行</button>' +
-            '</div>' +
-            '<label style="display:flex;gap:8px;align-items:center;margin-top:12px;font-size:13px;color:#222"><input type="checkbox" id="drs-auto-png"> 終了時に、決済端末日計・部門別の写真も自動で保存する（初期設定はExcelと精算レシートの写真のみ）</label>';
+            '</div>';
         screen.appendChild(p);
-        document.getElementById('drs-today-xlsx').onclick = () => {
-            downloadBook(buildReport(dateKeyOf(new Date()), currentOpt()));
-        };
-        document.getElementById('drs-today-png').onclick = () => {
-            const r = buildReport(dateKeyOf(new Date()), currentOpt());
-            downloadAllPngs(r);
-        };
         document.getElementById('drs-open').onclick = () => openModal();
-        const cb = document.getElementById('drs-auto-png');
-        cb.checked = localStorage.getItem(AUTO_PNG_KEY) === '1';
-        cb.onchange = () => { try { localStorage.setItem(AUTO_PNG_KEY, cb.checked ? '1' : '0'); } catch (e) { /* 無視 */ } };
         refreshTerminalRows();
         return true;
     }
