@@ -288,7 +288,65 @@
         };
         fileInput.click();
     }
+    // 商品データ（pos_products）をこの端末に保存する（写真のURLを商品に持たせるため）
+    function saveProductsNow() {
+        try { localStorage.setItem('pos_products', JSON.stringify(products)); } catch (e) { console.warn('商品の保存に失敗', e); }
+        try { if (typeof window.haruPosBackupNow === 'function') window.haruPosBackupNow(); } catch (e) { /* 無視 */ }
+    }
+    // 写真のURLを整える（空→''、正しい→URL、おかしい→null）。Googleドライブの共有リンクは表示用に変換する
+    function cleanPhotoUrl(raw) {
+        let u = String(raw == null ? '' : raw).trim();
+        if (!u) return '';
+        const m = u.match(/^https?:\/\/drive\.google\.com\/file\/d\/([^/?#]+)/i) || u.match(/^https?:\/\/drive\.google\.com\/open\?id=([^&#]+)/i);
+        if (m) u = 'https://drive.google.com/thumbnail?id=' + m[1] + '&sz=w640';
+        if (!/^https?:\/\/[^\s'"()<>\\]+$/i.test(u)) return null;
+        return u;
+    }
+    // 📷 を押したときの画面：「ファイルから選ぶ」か「URLを入れる」かを選べる
+    function showPhotoChooser(key) {
+        const old = document.getElementById('pbl-photo-chooser');
+        if (old) old.remove();
+        const ov = document.createElement('div');
+        ov.id = 'pbl-photo-chooser';
+        ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:100001;display:flex;align-items:center;justify-content:center;';
+        ov.innerHTML =
+            '<div style="background:#fff;color:#222;border-radius:10px;padding:16px;width:min(440px,92vw);box-sizing:border-box;">' +
+            '<h3 style="margin:0 0 12px;">📷 写真の設定</h3>' +
+            '<button type="button" id="pbl-pc-file" style="width:100%;padding:12px;margin-bottom:14px;font-size:15px;cursor:pointer;">📁 ファイルから選ぶ（アップロード）</button>' +
+            '<div style="font-size:13px;margin-bottom:4px;">🔗 または、写真のURL（アドレス）を入れる</div>' +
+            '<input id="pbl-pc-url" placeholder="https://..." autocomplete="off" style="width:100%;box-sizing:border-box;padding:9px;font-size:15px;margin-bottom:10px;">' +
+            '<div style="display:flex;gap:8px;">' +
+            '<button type="button" id="pbl-pc-cancel" style="flex:1;padding:11px;cursor:pointer;">キャンセル</button>' +
+            '<button type="button" id="pbl-pc-ok" style="flex:1;padding:11px;background:#2e7d32;color:#fff;border:none;border-radius:6px;font-weight:700;cursor:pointer;">URLで設定する</button>' +
+            '</div></div>';
+        document.body.appendChild(ov);
+        const close = () => { ov.remove(); };
+        ov.addEventListener('pointerdown', e => e.stopPropagation());
+        ov.addEventListener('click', e => { if (e.target === ov) close(); });
+        ov.querySelector('#pbl-pc-cancel').onclick = close;
+        ov.querySelector('#pbl-pc-file').onclick = () => { close(); pickImage(key); };
+        const input = ov.querySelector('#pbl-pc-url');
+        const apply = () => {
+            const url = cleanPhotoUrl(input.value);
+            if (!url) { toast('⚠️ URLが正しくありません（https:// で始まるアドレスを入れてね）'); return; }
+            const prod = cur.keys && cur.keys[key];
+            if (!prod) { toast('⚠️ 商品が見つかりませんでした'); return; }
+            delete images[key];          // アップした写真があっても、URLを優先する
+            saveImgCache();
+            pushImage(key, null);
+            prod.photoUrl = url;
+            saveProductsNow();
+            close();
+            render();
+            toast('🔗 写真のURLを設定しました');
+        };
+        ov.querySelector('#pbl-pc-ok').onclick = apply;
+        input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); apply(); } });
+        setTimeout(() => { try { input.focus(); } catch (e) { /* 無視 */ } }, 50);
+    }
     function removeImage(key) {
+        const pr = cur.keys && cur.keys[key];
+        if (pr && pr.photoUrl) { delete pr.photoUrl; saveProductsNow(); }
         delete images[key];
         saveImgCache();
         render();
@@ -451,6 +509,18 @@
         });
         const left = GAP + def.off;
         let cx = left, cy = GAP, rowH = 0;
+        // 配置のまだ無い（新しく追加した）商品は、途中の空きには入れず、
+        // いちばん最後のボタンの次から、列の順に並べる
+        if (placed.length && pending.length) {
+            let last = placed[0], bottom = 0;
+            placed.forEach(r => {
+                bottom = Math.max(bottom, r.y + r.h);
+                if (r.y > last.y || (r.y === last.y && r.x > last.x)) last = r;
+            });
+            const nx = last.x + last.w + GAP;
+            if (nx + def.w <= W - GAP - def.off + 1) { cx = nx; cy = last.y; rowH = last.h; }   // 同じ行の、次の列へ
+            else { cx = left; cy = bottom + GAP; rowH = 0; }                                       // 行がいっぱいなら、次の行の左端へ
+        }
         pending.forEach(k => {
             const w = def.w, h = def.h;
             for (let guard = 0; guard < 5000; guard++) {
@@ -552,7 +622,7 @@
             const k = prodKey(prod);
             cur.keys[k] = prod;
             const r = rects[k];
-            const img = images[k];
+            const img = ((prod.photoUrl && /^https?:\/\//i.test(prod.photoUrl)) ? prod.photoUrl : '') || images[k];
             const btn = document.createElement('button');
             btn.type = 'button';
             btn.className = 'action-btn blue pbl-btn' + (img ? ' pbl-has-img' : '') + (editMode ? ' pbl-edit' : '');
@@ -576,7 +646,7 @@
                 const cam = document.createElement('span');
                 cam.className = 'pbl-cam'; cam.textContent = '📷'; cam.title = '写真を選ぶ';
                 cam.addEventListener('pointerdown', e => e.stopPropagation());
-                cam.addEventListener('click', e => { e.stopPropagation(); pickImage(k); });
+                cam.addEventListener('click', e => { e.stopPropagation(); showPhotoChooser(k); });
                 btn.appendChild(cam);
 
                 if (img) {
