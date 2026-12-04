@@ -1336,6 +1336,71 @@ function calculateChange() {
     broadcastState();
 }
 
+// ==========================================
+// レジ完了音（会計完了時だけ鳴らす専用の2音）
+//  1音目（トゥルン）：G6 ＝ 約1568Hz
+//  2音目（トゥン）  ：C7 ＝ 約2093Hz
+// 音声ファイルは使わず、ブラウザのWeb Audioで直接鳴らす。
+// 音量は最大（1.0）。長さは下の数字で調整できる（単位：秒）。
+// 失敗した場合は従来の success 音にフォールバックする。
+// ==========================================
+const CHECKOUT_SOUND_NOTE1_HOLD = 0.16;   // 1音目：音量を保つ長さ
+const CHECKOUT_SOUND_NOTE1_TOTAL = 0.32;  // 1音目：鳴り始めから消えるまで
+const CHECKOUT_SOUND_NOTE2_START = 0.22;  // 2音目を鳴らし始めるタイミング
+const CHECKOUT_SOUND_NOTE2_HOLD = 0.60;   // 2音目：音量を保つ長さ
+const CHECKOUT_SOUND_NOTE2_TOTAL = 1.60;  // 2音目：鳴り始めから消えるまで（余韻込み）
+
+let _checkoutSoundCtx = null;
+let _checkoutSoundBus = null;
+function playCheckoutCompleteSound() {
+    try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) throw new Error('AudioContext未対応');
+        if (!_checkoutSoundCtx) {
+            const ctx = new AC();
+            // 2つの音が重なる部分で音割れしないよう、最終段にリミッターを入れる（音量は最大のまま）
+            const limiter = ctx.createDynamicsCompressor();
+            limiter.threshold.value = -3;
+            limiter.knee.value = 2;
+            limiter.ratio.value = 20;
+            limiter.attack.value = 0.002;
+            limiter.release.value = 0.12;
+            limiter.connect(ctx.destination);
+            const bus = ctx.createGain();
+            bus.gain.value = 1.0;
+            bus.connect(limiter);
+            _checkoutSoundCtx = ctx;
+            _checkoutSoundBus = bus;
+        }
+        const ctx = _checkoutSoundCtx;
+        const bus = _checkoutSoundBus;
+        if (ctx.state === 'suspended') ctx.resume();
+
+        // 1音：すっと立ち上がり → hold秒のあいだ音量を保つ → total秒までなめらかに消える
+        const tone = (freq, start, hold, total, peak) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, start);
+            gain.gain.setValueAtTime(0.0001, start);
+            gain.gain.exponentialRampToValueAtTime(peak, start + 0.01);
+            gain.gain.setValueAtTime(peak, start + 0.01 + hold);
+            gain.gain.exponentialRampToValueAtTime(0.0001, start + total);
+            osc.connect(gain);
+            gain.connect(bus);
+            osc.start(start);
+            osc.stop(start + total + 0.05);
+        };
+
+        const t0 = ctx.currentTime + 0.01;
+        tone(1568, t0, CHECKOUT_SOUND_NOTE1_HOLD, CHECKOUT_SOUND_NOTE1_TOTAL, 1.0);                                  // 1音目 G6
+        tone(2093, t0 + CHECKOUT_SOUND_NOTE2_START, CHECKOUT_SOUND_NOTE2_HOLD, CHECKOUT_SOUND_NOTE2_TOTAL, 1.0);     // 2音目 C7
+    } catch (e) {
+        console.warn('レジ完了音の再生に失敗。従来音で代替します:', e);
+        try { playSound('success'); } catch (e2) { /* 無視 */ }
+    }
+}
+
 async function completeTransaction() {
     if (isSubmitting) return;
 
@@ -1348,7 +1413,7 @@ async function completeTransaction() {
             return; 
         }
 
-        playSound('success'); 
+        playCheckoutCompleteSound();
 
         if (activeCustomer) {
             const rewardRate = (typeof addPurchaseAndGetRewardRate === 'function')

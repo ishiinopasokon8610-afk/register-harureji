@@ -1,9 +1,13 @@
 // 返金機能用の処理
 let selectedRefundIndex = null;
+// 返金の「確定」時に店員認証（担当者バーコード）を通過済みかどうか。
+// 通過済みなら、完了時の履歴削除で店長認証を求めない。
+let refundStaffAuthed = false;
 
 // 返金モードを開始（背景色を赤寄りピンクに変更＆1週間以内の履歴表示）
 function openRefundModal() {
     if (typeof playSound === 'function') playSound('click');
+    refundStaffAuthed = false;
     
     // 画面全体の背景色を赤寄りのピンクに変更
     document.body.classList.add('refund-mode');
@@ -65,6 +69,7 @@ function renderWeekRefundHistory() {
 // 返金モーダルを閉じる（キャンセル時）
 function closeRefundModal() {
     if (typeof playSound === 'function') playSound('click');
+    refundStaffAuthed = false;
     document.getElementById('refund-modal').style.display = 'none';
     
     // 背景色を通常に戻す
@@ -89,10 +94,52 @@ function submitRefund() {
 
     if (typeof playSound === 'function') playSound('click');
 
+    // 【変更】お金を返す前に認証を済ませる（店長認証ではなく、店員認証）。
+    // これまでは「〇〇円を返してください」を出した後（完了を押した後）に認証していたため、
+    // 現金を渡したあとで認証できずに引き返せなくなることがあった。
+    // 登録済みの担当者のバーコードなら誰でも通る（店長のバーコードも担当者なので通る）。
+    const isManager = (typeof managerAuthDone !== 'undefined' && managerAuthDone) ||
+        sessionStorage.getItem('pos_manager_auth') === 'true';
+
+    if (isManager || refundStaffAuthed) {
+        showRefundCompletePopup();
+        return;
+    }
+
+    if (window.haruStaffAuth && typeof window.haruStaffAuth.request === 'function') {
+        window.haruStaffAuth.request({
+            title: '店員認証',
+            desc: '返金を行うため、担当者のバーコードをスキャンするか、入力してください。',
+            speak: 'てんいん にんしょう',
+            onSuccess: function () {
+                refundStaffAuthed = true;
+                showRefundCompletePopup();
+            },
+            onCancel: function () { /* 返金の一覧画面に戻るだけ（何も変更しない） */ }
+        });
+        return;
+    }
+
+    // 店員認証の仕組みが読み込まれていない場合だけ、従来どおり店長認証にする
+    if (typeof requestManagerAuth === 'function') {
+        requestManagerAuth('refund-start');
+        return;
+    }
+    showRefundCompletePopup();
+}
+
+// 「〇〇円をお客様に返してください」のポップアップを表示（店長認証済みの場合のみ）
+function showRefundCompletePopup() {
+    const historyData = JSON.parse(localStorage.getItem('pos_history') || '[]');
+    const targetItem = selectedRefundIndex !== null ? historyData[selectedRefundIndex] : null;
+    if (!targetItem) {
+        alert('該当の取引データが見つかりませんでした。');
+        return;
+    }
+
     // 一覧モーダルを閉じる
     document.getElementById('refund-modal').style.display = 'none';
 
-    // 「〇〇円をお客様に返してください」のポップアップを表示
     const amount = (targetItem.total || 0).toLocaleString();
     document.getElementById('refund-complete-msg').innerHTML = `<b>${amount}円</b> をお客様に返してください`;
     document.getElementById('refund-complete-modal').style.display = 'flex';
@@ -105,7 +152,8 @@ function submitRefund() {
 // 店長認証（バーコード認証）を通過するまで行われない。
 function finishRefundProcess() {
     const isManager = (typeof managerAuthDone !== 'undefined' && managerAuthDone) ||
-        sessionStorage.getItem('pos_manager_auth') === 'true';
+        sessionStorage.getItem('pos_manager_auth') === 'true' ||
+        refundStaffAuthed;   // 返金の確定時に店員認証を通過済みなら、そのまま削除してよい
 
     if (!isManager) {
         if (typeof playSound === 'function') playSound('error');
@@ -123,6 +171,7 @@ function finishRefundProcess() {
 
 // 実際の削除・後片付け処理（店長認証済みの場合のみ呼び出される）
 function finalizeRefundDeletion() {
+    refundStaffAuthed = false;
     // 選択された取引をお会計履歴（pos_history）から削除
     if (selectedRefundIndex !== null) {
         let historyData = JSON.parse(localStorage.getItem('pos_history') || '[]');

@@ -977,6 +977,10 @@ function isCustomerScreenActive() {
     if (tpOverlay && typeof touchPanelState !== 'undefined' && touchPanelState && touchPanelState.mode !== 'staff') {
         return true;
     }
+
+    // 【追加】セルフレジ（self-checkout-system.js）の画面も、お客様が操作する画面なので客用画面として扱う
+    const scRoot = document.getElementById('self-checkout-root');
+    if (scRoot && scRoot.style.display && scRoot.style.display !== 'none') return true;
     return false;
 }
 
@@ -986,7 +990,9 @@ function isCustomerScreenActive() {
 // されるが、ライトモード（light）だけは客用画面表示中は無効になる。
 function computeEffectiveForceMode(mode) {
     const resolved = resolveForceMode(mode);
-    if (resolved === 'light' && isCustomerScreenActive()) return null;
+    // 【変更】客用画面（タッチパネルの客用モード・セルフレジ含む）が表示されている間は、
+    // ライトモードだけでなくダークモードも適用しない（お客様に見せる画面は本来の色のまま）
+    if (resolved && isCustomerScreenActive()) return null;
     return resolved;
 }
 
@@ -1156,6 +1162,21 @@ function reapplyColorModeForScreenChange() {
         };
     }
     tryHook();
+})();
+
+// 【追加】showScreen() を通らずに出入りする客用画面（セルフレジ・タッチパネル）も
+// 拾えるよう、客用画面が表示されているかどうかが変わったときだけ再評価する。
+(function watchCustomerScreenForColorMode() {
+    let lastActive = null;
+    setInterval(() => {
+        let now = false;
+        try { now = isCustomerScreenActive(); } catch (e) { return; }
+        if (lastActive === null) { lastActive = now; return; }
+        if (now !== lastActive) {
+            lastActive = now;
+            reapplyColorModeForScreenChange();
+        }
+    }, 1000);
 })();
 
 /* ---------- 後方互換 ---------- */

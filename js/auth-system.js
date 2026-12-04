@@ -185,6 +185,9 @@ function openManagerAuthTarget(target) {
         } else if (target === 'discount') {
             showScreen('discount-screen');
             if (typeof renderDiscounts === 'function') renderDiscounts();
+        } else if (target === 'refund-start') {
+            // 返金：お金を返す前の店長認証。成功したら「〇〇円を返してください」を表示する
+            if (typeof showRefundCompletePopup === 'function') showRefundCompletePopup();
         } else if (target === 'refund-delete') {
             // 返金時のお会計履歴削除：店長認証成功後にそのまま削除を実行する
             // （画面遷移は行わない。返金モーダルはそのまま維持する）
