@@ -1498,78 +1498,107 @@ body.refund-mode,
     line-height: 1.5;
 }
 
-/* ==========================================================
-   追加：返金時の店長認証を最前面に／年齢確認・注意画面を落ち着いたデザインに
-   ========================================================== */
-
-/* --- 店長認証モーダルを返金画面より手前に出す（確認ダイアログ 999999 よりは下） --- */
-#manager-auth-modal { z-index: 999990 !important; }
-
-/* --- 年齢確認・詐欺注意：公共の端末のような、落ち着いたデザイン ---
-   ・絵文字アイコンは出さない（JS側であとから足される分も含めて非表示）
-   ・白い面＋紺のアクセント線、ボタンは角を少しだけ丸くした長方形
-   ・画面が低い端末でも上下が切れないよう、箱の中でスクロールさせる */
-.age-icon, .age-icon-large, .fraud-icon,
-#customer-age-modal [class*="icon"], #customer-fraud-modal [class*="icon"],
-#clerk-age-modal [class*="icon"], #clerk-fraud-modal [class*="icon"] { display: none !important; }
-
-/* 店員側の待機画面 */
-#clerk-age-modal { background: rgba(240, 243, 247, 0.98); color: #263238; }
-.age-title-large { color: #1f3a5f; font-size: 44px; font-weight: bold; letter-spacing: 0.05em; margin: 0 0 16px 0; }
-.age-title-large::after { content: ""; display: block; width: 64px; height: 4px; margin: 18px auto 0; background: #1e5aa8; border-radius: 2px; }
-.age-desc-large { color: #546e7a; font-size: 24px; }
-
-/* お客様側（年齢確認・詐欺注意） */
-#customer-age-modal, #customer-fraud-modal {
-    background: rgba(38, 50, 56, 0.55);
-    overflow-y: auto;
+/* ==========================================
+   詐欺注意モーダル（客用画面）：スマホ（縦／横）で隠れないようにする補正
+   ------------------------------------------
+   【原因】
+   ・.customer-fraud-box には高さの上限もスクロール指定もなく（max-height:90vh は横向き500px以下の
+     メディアクエリの中だけ）、縦が足りない横向きスマホではアイコン・タイトル・「同意する」ボタンが
+     画面の上下にはみ出して、しかも上側へはスクロールもできなかった。
+   ・100vh はスマホのアドレスバーを含んだ高さなので、下端（ボタン）が画面外に出ることがあった。
+   ・z-index が 26000 のままだと、休止画面(30000)やタッチパネル(500000)の下に隠れる。
+     （年齢確認モーダルを 700000 にしたのと同じ理由）
+   【対処】
+   ・モーダル全体を 100dvh（アドレスバーの伸縮に追従）にして、ノッチ分の余白も確保。
+   ・箱は「画面に収まる高さ」を上限にして、内容が多い時は箱の中だけスクロール。
+     「同意する」ボタンは position:sticky で常に箱の下端に残す（押せなくなることがない）。
+   ・文字・アイコン・ボタンは vmin（短い辺基準）で伸縮するので、縦でも横でも同じ式で収まる。
+   ========================================== */
+#customer-fraud-modal {
+    height: 100vh;
+    height: 100dvh;
+    z-index: 700000;
+    padding-top: max(12px, env(safe-area-inset-top, 0px));
+    padding-right: max(12px, env(safe-area-inset-right, 0px));
+    padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+    padding-left: max(12px, env(safe-area-inset-left, 0px));
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    overscroll-behavior: contain;
 }
-.customer-age-box, .customer-fraud-box {
-    background: #ffffff;
-    color: #263238;
-    border: 1px solid #cfd8dc;
-    border-top: 6px solid #1f3a5f;
-    border-radius: 18px;
-    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25);
-    padding: 28px 32px;
+#customer-fraud-modal .customer-fraud-box {
+    --fraud-pad: clamp(14px, 3.5vmin, 35px);
     box-sizing: border-box;
-    max-height: 92vh;
-    max-height: 92dvh;   /* スマホのアドレスバーを除いた高さ */
-    overflow-y: auto;
-    margin: auto;
+    width: 92% !important;
+    max-width: 520px;
+    max-height: 100% !important;
+    overflow-x: hidden;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    padding: var(--fraud-pad) var(--fraud-pad) 0 !important;
+    margin: 0;
 }
-.customer-fraud-box { border-top-color: #b26a00; }   /* 注意は落ち着いた琥珀色の線 */
-.age-title, .fraud-title { color: #1f3a5f; font-size: 30px; font-weight: bold; margin: 0 0 14px 0; }
-.age-desc, .fraud-desc { color: #263238; line-height: 1.7; }
-
-/* 多言語表示のJSが文字ごとに色（オレンジなど）を直接指定していても、この配色にそろえる。
-   :where() は優先度が0なので、下のタイトル・ボタンの色指定のほうが優先される */
-:where(.customer-age-box *:not(button):not(button *)),
-:where(.customer-fraud-box *:not(button):not(button *)) { color: inherit !important; background: transparent !important; }
-.customer-age-box h2.age-title, .customer-fraud-box h2.fraud-title,
-.customer-age-box h2.age-title *, .customer-fraud-box h2.fraud-title * { color: #1f3a5f !important; }
-.customer-age-box p, .customer-fraud-box p { color: #263238 !important; }
-
-.age-btn, .fraud-btn { border-radius: 14px; padding: 16px 12px; font-weight: bold; border: 1px solid transparent; }
-.age-btn-accept, .fraud-btn-accept { background: #1e5aa8; color: #ffffff; }
-.age-btn-decline { background: #ffffff; color: #455a64; border: 1px solid #90a4ae; }
-
-/* スマホ・小さい画面：余白と文字を少し小さくして、ボタンが窮屈にならないようにする */
-@media (max-width: 600px) {
-    #customer-age-modal, #customer-fraud-modal { padding: 12px; }
-    .customer-age-box, .customer-fraud-box { width: 100%; padding: 20px 16px; border-radius: 16px; }
-    .age-title, .fraud-title { font-size: 24px; }
-    .age-desc, .fraud-desc { font-size: 15px; }
-    .age-btn-group { gap: 10px; }
-    .age-btn, .fraud-btn { padding: 14px 6px; font-size: 17px; border-radius: 12px; }
-    .age-title-large { font-size: 32px; }
-    .age-desc-large { font-size: 18px; }
+#customer-fraud-modal .fraud-icon {
+    font-size: clamp(32px, 9vmin, 60px);
+    line-height: 1.1;
+    margin-bottom: clamp(4px, 1.2vmin, 10px);
+}
+#customer-fraud-modal .fraud-title {
+    font-size: clamp(19px, 4.6vmin, 28px);
+    line-height: 1.3;
+    margin-bottom: clamp(8px, 2vmin, 15px);
+    overflow-wrap: anywhere;
+}
+#customer-fraud-modal .fraud-desc {
+    font-size: clamp(14px, 3.4vmin, 17px);
+    line-height: 1.55;
+    margin-bottom: clamp(10px, 2.5vmin, 20px);
+    overflow-wrap: anywhere;
+}
+/* 「同意する」ボタン：内容が長くて箱の中がスクロールになっても、常に下端に見える */
+#customer-fraud-modal .fraud-btn-group {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    background: #fff;
+    gap: 10px;
+    padding: 8px 0 var(--fraud-pad);
+    box-shadow: 0 -10px 8px -6px rgba(0,0,0,0.18); /* 「この上にまだ続きがある」ことが分かる影 */
+}
+#customer-fraud-modal .fraud-btn {
+    min-height: 44px;
+    padding: clamp(10px, 2.2vmin, 15px);
+    font-size: clamp(16px, 3.8vmin, 20px);
 }
 
-/* 横向きのスマホなど、高さが低い画面：上下の余白と文字を小さくして、ボタンまで見えやすくする */
-@media (max-height: 480px) {
-    .customer-age-box, .customer-fraud-box { padding: 12px 20px; }
-    .age-title, .fraud-title { font-size: 20px; margin-bottom: 6px; }
-    .age-desc, .fraud-desc { font-size: 13px; line-height: 1.5; margin-bottom: 14px; }
-    .age-btn, .fraud-btn { padding: 10px 8px; font-size: 16px; }
+/* 横向きスマホなど「高さが低い」画面：アイコンとタイトルを1行に並べて縦を節約 */
+@media screen and (max-height: 500px) {
+    #customer-fraud-modal .customer-fraud-box {
+        max-width: 960px;
+        width: 96% !important;
+        --fraud-pad: 12px;
+        border-width: 3px;
+        border-radius: 12px;
+    }
+    #customer-fraud-modal .fraud-icon {
+        display: inline-block;
+        vertical-align: middle;
+        font-size: 30px;
+        margin: 0 8px 0 0;
+    }
+    #customer-fraud-modal .fraud-title {
+        display: inline-block;
+        vertical-align: middle;
+        font-size: 20px;
+        margin: 0;
+    }
+    #customer-fraud-modal .fraud-desc {
+        margin-top: 8px;
+        font-size: 14px;
+        line-height: 1.45;
+        margin-bottom: 8px;
+    }
+    #customer-fraud-modal .fraud-btn { min-height: 40px; padding: 8px; font-size: 16px; }
+    #customer-fraud-modal .fraud-btn-group { padding-top: 6px; }
 }
