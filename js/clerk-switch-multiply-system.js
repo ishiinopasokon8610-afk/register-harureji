@@ -50,7 +50,39 @@
         } catch (e) { console.warn('担当切替時のログイン更新に失敗:', e); }
         try { if (typeof window.haruPosBackupNow === 'function') window.haruPosBackupNow(); } catch (e) { /* 無視 */ }
         say(clerk.name + ' さん に へんこう し まし た');
-        try { if (typeof focusJanInput === 'function') focusJanInput(); } catch (e) { /* 無視 */ }
+        blockEnterBriefly();
+        refocusJanInputLater();
+    }
+
+    // バーコードを読み取ったあとの「Enter」（スキャナーが末尾に付ける・押して離す等）が、
+    // 認証画面が閉じた直後にレジの入力欄へ届くと、空のまま会計扱いになり
+    // 「商品が選択されていないか、金額が0円以下です」が出てしまう。
+    // 認証直後の少しの間だけEnterを無視し、入力欄へのフォーカスも少し遅らせる。
+    let blockEnterUntil = 0;
+    function blockEnterBriefly() { blockEnterUntil = Date.now() + 800; }
+    ['keydown', 'keypress', 'keyup'].forEach(function (type) {
+        document.addEventListener(type, function (e) {
+            if (e.key === 'Enter' && Date.now() < blockEnterUntil) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+            }
+        }, true);
+    });
+    // 【本当の原因】店員認証の入力欄でEnterを押すと、認証が通って画面が閉じた「そのEnter」が、
+    // そのまま上（document）へ伝わり、register.js の「Enter＝会計を開く」ショートカットに届く。
+    // その時点では認証画面がもう閉じているため「モーダル表示中は無視」の判定をすり抜けて、
+    // 会計が勝手に始まっていた（2回目のEnterが入ったように見える）。
+    // 認証画面の入力欄で押したEnterは、そこで止めて上へ伝えない。
+    document.addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter') return;
+        const t = e.target;
+        if (!t || t.id !== 'haru-staff-auth-input') return;
+        // 入力欄自身の処理（認証）のあとに実行されるよう、入力欄に1回だけ付ける
+        t.addEventListener('keydown', function (ev) { ev.stopPropagation(); }, { once: true });
+    }, true);
+
+    function refocusJanInputLater() {
+        setTimeout(function () { try { focusJanInput(); } catch (e) { /* 無視 */ } }, 600);
     }
 
     function requestClerkSwitch() {
@@ -61,7 +93,7 @@
                 desc: '新しく担当になる人のバーコードをスキャンするか、入力してください。',
                 speak: 'たんとうしゃ の へんこう',
                 onSuccess: switchClerkTo,
-                onCancel: function () { try { focusJanInput(); } catch (e) { /* 無視 */ } }
+                onCancel: function () { blockEnterBriefly(); refocusJanInputLater(); }
             });
         }
     }
