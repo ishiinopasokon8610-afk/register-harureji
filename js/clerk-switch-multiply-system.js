@@ -41,13 +41,15 @@
         activeClerkName = clerk.name;
         try { localStorage.setItem('pos_active_clerk', clerk.name); } catch (e) { /* 無視 */ }
         showClerkName();
-        // ログイン中の権限（店長／店員）も、切り替えた人に合わせる
+        // 本人のバーコードで認証済みなので、ログイン中の権限（店長／店員）も切り替えた人に合わせる
         try {
             if (typeof login === 'function') {
                 login(clerk.name, clerk.barcode, clerk.name === '店長' ? 'manager' : 'staff');
                 if (typeof renderAuthUI === 'function') renderAuthUI();
             }
         } catch (e) { console.warn('担当切替時のログイン更新に失敗:', e); }
+        // 出勤・退勤の打刻忘れがあれば知らせる（timecard-reminder-system.js）
+        try { if (typeof window.haruTimecardReminderCheck === 'function') setTimeout(function () { window.haruTimecardReminderCheck(clerk.name); }, 1200); } catch (e) { /* 無視 */ }
         try { if (typeof window.haruPosBackupNow === 'function') window.haruPosBackupNow(); } catch (e) { /* 無視 */ }
         say(clerk.name + ' さん に へんこう し まし た');
         blockEnterBriefly();
@@ -85,17 +87,88 @@
         setTimeout(function () { try { focusJanInput(); } catch (e) { /* 無視 */ } }, 600);
     }
 
+    const PICKER_ID = 'clerk-switch-picker-modal';
+
+    // 次に認証画面を開く場合は、入力欄の取り合いにならないよう戻し先のフォーカスはしない
+    function closePicker(returnToRegister) {
+        const m = $(PICKER_ID);
+        if (m) m.style.display = 'none';
+        if (returnToRegister === false) return;
+        blockEnterBriefly();
+        refocusJanInputLater();
+    }
+
+    function esc(t) {
+        return String(t).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+
+    // 選んだ担当者ご本人のバーコードをスキャン（または入力）して初めて切り替わる。
+    // 別の人のバーコードでは切り替わらない。
+    function verifyThenSwitch(chosen) {
+        if (!chosen.barcode) {
+            // バーコード未登録の担当者は、認証のしようがないので切り替えない
+            sound('error');
+            showCustomConfirm(chosen.name + ' さんはバーコードが未登録です。担当者管理で登録してください。', 'ばーこーど が みとうろく です。', function () {}, true);
+            return;
+        }
+        if (!(window.haruStaffAuth && typeof window.haruStaffAuth.request === 'function')) {
+            sound('error');
+            return;
+        }
+        window.haruStaffAuth.request({
+            title: chosen.name + ' さんの認証',
+            desc: 'ご本人の担当者バーコードをスキャンするか、入力してください。',
+            speak: 'ごほんにん の ばーこーど を すきゃん し て ください',
+            onSuccess: function (scanned) {
+                if (scanned && String(scanned.barcode) === String(chosen.barcode)) {
+                    switchClerkTo(chosen);
+                } else {
+                    sound('error');
+                    say('えらんだ ひと の ばーこーど で は あり ませ ん');
+                    showCustomConfirm('選んだ担当者（' + chosen.name + ' さん）のバーコードではありません。', 'えらんだ ひと の ばーこーど で は あり ませ ん。', function () { blockEnterBriefly(); refocusJanInputLater(); }, true);
+                }
+            },
+            onCancel: function () { blockEnterBriefly(); refocusJanInputLater(); }
+        });
+    }
+
     function requestClerkSwitch() {
         sound('click');
-        if (window.haruStaffAuth && typeof window.haruStaffAuth.request === 'function') {
-            window.haruStaffAuth.request({
-                title: '担当者の変更',
-                desc: '新しく担当になる人のバーコードをスキャンするか、入力してください。',
-                speak: 'たんとうしゃ の へんこう',
-                onSuccess: switchClerkTo,
-                onCancel: function () { blockEnterBriefly(); refocusJanInputLater(); }
-            });
+        let m = $(PICKER_ID);
+        if (!m) {
+            m = document.createElement('div');
+            m.id = PICKER_ID;
+            m.className = 'modal-overlay';
+            m.style.zIndex = '2147483100';
+            document.body.appendChild(m);
         }
+        const list = (typeof clerks !== 'undefined' && Array.isArray(clerks)) ? clerks : [];
+        const rows = list.map(function (c, i) {
+            const isNow = c.name === activeClerkName;
+            return '<button type="button" class="modal-btn ' + (isNow ? 'primary' : 'cancel') + '" data-idx="' + i + '" ' +
+                'style="display:block;width:100%;margin:0 0 8px 0;padding:14px 10px;font-size:18px;">' +
+                esc(c.name) + (isNow ? '（いまの担当）' : '') + '</button>';
+        }).join('');
+        m.innerHTML =
+            '<div class="modal-box slide-up-modal medium">' +
+            '<h3 class="modal-title navy">担当者の変更</h3>' +
+            '<p class="modal-desc">担当になる人を選んでください（選んだあと、ご本人のバーコードで確認します）。</p>' +
+            '<div style="max-height:50vh;overflow-y:auto;margin-bottom:10px;">' +
+            (rows || '<p style="text-align:center;color:#888;">登録されている担当者がいません</p>') +
+            '</div>' +
+            '<div class="modal-btn-group"><button type="button" class="modal-btn cancel" id="clerk-switch-picker-cancel">キャンセル</button></div>' +
+            '</div>';
+        m.style.display = 'flex';
+        m.querySelectorAll('button[data-idx]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                const clerk = list[parseInt(btn.getAttribute('data-idx'), 10)];
+                closePicker(false);
+                if (clerk) verifyThenSwitch(clerk);
+            });
+        });
+        $('clerk-switch-picker-cancel').addEventListener('click', function () { sound('click'); closePicker(); });
     }
 
     function bindClerkDisplay() {
