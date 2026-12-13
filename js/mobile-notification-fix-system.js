@@ -39,11 +39,11 @@
     //   ふつうの通知のアイコン … register-icon
     //   緊急（とっても）の通知のアイコン … NotifyIconGeneratedAumid_14814948363342896378
     //     （同期・バックアップの失敗、店員呼び出し、店長認証の失敗が続いたとき）
-    //   通知音 … Windows_Notify_System_Generic.wav
+    //   通知音 … Windows Notify System Generic.wav（ファイル名は半角スペース入り）
     var FILE_BASE = 'https://ishiinopasokon8610-afk.github.io/register-harureji/filefolder/';
     var NORMAL_ICON = FILE_BASE + 'register-icon.png';
     var URGENT_ICON = FILE_BASE + 'NotifyIconGeneratedAumid_14814948363342896378.png';
-    var NOTIFY_SOUND_URL = FILE_BASE + 'Windows_Notify_System_Generic.wav';
+    var NOTIFY_SOUND_URL = FILE_BASE + encodeURIComponent('Windows Notify System Generic.wav');   // 実際のファイル名は半角スペース入り（アンダーバーではない）
     var DEFAULT_ICON = NORMAL_ICON;
     window.HARU_NOTIFICATION_ICONS = { normal: NORMAL_ICON, urgent: URGENT_ICON };
     var enabledCache;   // true / false / undefined（まだ決めていない）
