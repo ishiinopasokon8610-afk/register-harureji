@@ -10,6 +10,12 @@
 //   ・この端末の名前の設定（「レジ用スマホ」など。ブラウザは端末本来の名前を教えてくれないため、自分でつける）
 //   ・いまアプリを開いている他の端末の一覧（端末の名前・種類・ブラウザ・ログイン中の担当者）
 //   ・効果音のテスト（鳴らしたい音のボタンを押すと、その音が鳴る）
+//   ・環境の詳細（ページのアドレス・ネット接続・画面サイズ・CPU/メモリ・バッテリー・保存容量・
+//     アプリとして起動しているか・Service Worker など）
+//   ・同期の状態（接続中の端末数・送受信の数・通信の遅れ・通信テスト。sync-diagnostic-system.js と同じ情報）
+//   ・エラーログ（スマホでF12が使えなくても、出たエラーをその場で確認・コピーできる）
+//   ・保存データ（localStorage）の件数・サイズ・大きい項目（見るだけ。消さない）
+//   ・ツール（再読み込み、キャッシュを消して再読み込み、全情報のコピー）
 // も出す。他の端末の一覧は、firebase-sync-system.js の channel で「いますか？」と呼びかけ、
 // 開いている端末が返事をする方式（常時の通信はしない。データ用コードが未設定だと他の端末は調べられない）。
 //
@@ -138,27 +144,63 @@
 
     /* ---------- 端末の名前・他の端末の一覧 ---------- */
     var PRESENCE_EVENT = 'dev-presence';
-    var NAME_KEY = 'pos_device_name';
-    var ID_KEY = 'pos_device_id';
     var subscribedAt = 0;
     var currentPingId = '';
     var foundDevices = {};
     var onDevicesChanged = null;
 
+    // 【重要】端末のIDと名前は、localStorage ではなく、この端末だけの IndexedDB に保存する。
+    // localStorage の pos_ で始まる項目は、バックアップ／同期で他の端末にも配られてしまい、
+    // すべての端末が同じ名前・同じIDになってしまうため。
+    // 名前が他の端末に伝わるのは、一覧を開いた時の「返事」の中だけ（どこにも保存されない）。
+    var idCache = '';
+    var nameCache = '';
+    var tempId = '';
+    function newDeviceId() { return 'dev-' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4); }
+    function idbOpen() {
+        return new Promise(function (resolve, reject) {
+            var r = indexedDB.open('haru-device-local', 1);
+            r.onupgradeneeded = function () { r.result.createObjectStore('kv'); };
+            r.onsuccess = function () { resolve(r.result); };
+            r.onerror = function () { reject(r.error); };
+        });
+    }
+    function idbGet(k) {
+        return idbOpen().then(function (db) {
+            return new Promise(function (resolve, reject) {
+                var q = db.transaction('kv').objectStore('kv').get(k);
+                q.onsuccess = function () { resolve(q.result); };
+                q.onerror = function () { reject(q.error); };
+            });
+        });
+    }
+    function idbSet(k, v) {
+        return idbOpen().then(function (db) {
+            return new Promise(function (resolve, reject) {
+                var tx = db.transaction('kv', 'readwrite');
+                tx.objectStore('kv').put(v, k);
+                tx.oncomplete = function () { resolve(); };
+                tx.onerror = function () { reject(tx.error); };
+            });
+        });
+    }
+    try {
+        Promise.all([idbGet('id'), idbGet('name')]).then(function (r) {
+            idCache = r[0] || newDeviceId();
+            if (!r[0]) idbSet('id', idCache).catch(function () { /* 無視 */ });
+            nameCache = r[1] || '';
+        }).catch(function () { /* IndexedDB が使えない時は、開いている間だけの仮のIDになる */ });
+    } catch (e) { /* 無視 */ }
+
     function getDeviceId() {
-        var id = '';
-        try { id = localStorage.getItem(ID_KEY) || ''; } catch (e) { /* 無視 */ }
-        if (!id) {
-            id = 'dev-' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
-            try { localStorage.setItem(ID_KEY, id); } catch (e) { /* 無視 */ }
-        }
-        return id;
+        if (idCache) return idCache;
+        if (!tempId) tempId = newDeviceId();
+        return tempId;
     }
-    function getDeviceName() {
-        try { return localStorage.getItem(NAME_KEY) || ''; } catch (e) { return ''; }
-    }
+    function getDeviceName() { return nameCache; }
     function setDeviceName(v) {
-        try { if (v) localStorage.setItem(NAME_KEY, v); else localStorage.removeItem(NAME_KEY); } catch (e) { /* 無視 */ }
+        nameCache = v || '';
+        idbSet('name', nameCache).catch(function () { /* 無視 */ });
     }
     function loginNameNow() {
         try {
@@ -195,6 +237,7 @@
             try { c.publish(PRESENCE_EVENT, { type: 'pong', replyTo: d.pingId, id: me.id, name: me.name, kind: me.kind, browser: me.browser, login: me.login }); } catch (e) { /* 無視 */ }
         } else if (d.type === 'pong') {
             if (d.replyTo && d.replyTo === currentPingId) {
+                d.seenAt = Date.now();
                 foundDevices[d.id] = d;
                 if (onDevicesChanged) onDevicesChanged();
             }
@@ -205,12 +248,27 @@
         if (!c) { setTimeout(setupPresence, 1000); return; }
         subscribedAt = Date.now();
         try { c.subscribe(PRESENCE_EVENT, onPresence); } catch (e) { /* 無視 */ }
+        // sync-diagnostic-system.js の「通信テスト」の合図も受け取る（同じ合図を使うので、どちらの画面からでも確認できる）
+        try {
+            c.subscribe('diag-ping', function (m) {
+                var d = (m && m.data) || {};
+                if (m && m.own) return;
+                diagPings.unshift({ at: Date.now(), from: d.label || '?' });
+                if (diagPings.length > 6) diagPings.pop();
+                if (onSyncChanged) onSyncChanged();
+            });
+        } catch (e) { /* 無視 */ }
     }
+    var diagPings = [];
+    var onSyncChanged = null;
     setupPresence();
 
-    function sendPing() {
-        foundDevices = {};
-        currentPingId = 'p' + Math.random().toString(36).slice(2, 9);
+    function sendPing(keep) {
+        // keep=true は自動の呼びかけ直し（一覧を消さず、ちらつかせない）
+        if (!keep) {
+            foundDevices = {};
+            currentPingId = 'p' + Math.random().toString(36).slice(2, 9);
+        }
         var c = channelOrNull();
         if (!c) return false;
         try { c.publish(PRESENCE_EVENT, { type: 'ping', from: getDeviceId(), pingId: currentPingId, at: Date.now() }); } catch (e) { return false; }
@@ -256,9 +314,169 @@
         return list;
     }
 
+
+    /* ---------- エラーログ（console.error / warn・画面のエラー・読み込み失敗） ---------- */
+    var logBuf = [];
+    var LOG_MAX = 100;
+    function fmtArg(a) {
+        try {
+            if (a instanceof Error) return (a.message || String(a)) + (a.stack ? ' | ' + String(a.stack).split('\n')[1] : '');
+            if (typeof a === 'object' && a !== null) { var j = JSON.stringify(a); return j && j.length > 300 ? j.slice(0, 300) + '…' : j; }
+            return String(a);
+        } catch (e) { return '(表示できない値)'; }
+    }
+    function pushLog(level, text) {
+        var d = new Date();
+        var t = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + ':' + ('0' + d.getSeconds()).slice(-2);
+        logBuf.push({ level: level, time: t, text: String(text).slice(0, 600) });
+        if (logBuf.length > LOG_MAX) logBuf.shift();
+        if (onLogChanged) onLogChanged();
+    }
+    var onLogChanged = null;
+    ['error', 'warn'].forEach(function (lv) {
+        var orig = console[lv];
+        if (!orig || orig.__devMode) return;
+        var wrapped = function () {
+            try { pushLog(lv, Array.prototype.map.call(arguments, fmtArg).join(' ')); } catch (e) { /* 無視 */ }
+            return orig.apply(this, arguments);
+        };
+        wrapped.__devMode = true;
+        console[lv] = wrapped;
+    });
+    window.addEventListener('error', function (e) {
+        if (e.target && e.target !== window && (e.target.src || e.target.href)) {
+            pushLog('error', '読み込み失敗: ' + (e.target.src || e.target.href));
+        } else {
+            pushLog('error', (e.message || 'エラー') + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : ''));
+        }
+    }, true);
+    window.addEventListener('unhandledrejection', function (e) {
+        pushLog('error', '未処理のPromiseエラー: ' + fmtArg(e.reason));
+    });
+
+    /* ---------- 環境の詳細 ---------- */
+    function fmtBytes(n) {
+        if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
+        return Math.round(n / 1024) + ' KB';
+    }
+    function envRows() {
+        var rows = [];
+        var conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+        rows.push(['ページのアドレス', location.origin === 'null' ? location.href : (location.origin + location.pathname)]);
+        if (location.protocol === 'file:') rows.push(['※注意', 'file:// で開いています（ログイン・同期は使えません）']);
+        rows.push(['ネット接続', (navigator.onLine ? 'オンライン' : 'オフライン') +
+            (conn ? '（' + (conn.effectiveType || '') + (conn.downlink ? ' / 約' + conn.downlink + 'Mbps' : '') + (conn.rtt ? ' / 遅延' + conn.rtt + 'ms' : '') + '）' : '')]);
+        rows.push(['画面', screen.width + '×' + screen.height + '（表示領域 ' + window.innerWidth + '×' + window.innerHeight + ' / 倍率 ' + (window.devicePixelRatio || 1) + '）']);
+        rows.push(['言語・時間帯', (navigator.language || '') + ' / ' + (function () { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { return '不明'; } })()]);
+        rows.push(['CPU・メモリ', (navigator.hardwareConcurrency ? navigator.hardwareConcurrency + 'コア' : 'コア数不明') + ' / ' + (navigator.deviceMemory ? '約' + navigator.deviceMemory + 'GB以上' : 'メモリ不明')]);
+        var standalone = false;
+        try { standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; } catch (e) { /* 無視 */ }
+        rows.push(['起動方法', standalone ? 'アプリとして起動（ホーム画面から）' : 'ブラウザで表示']);
+        rows.push(['Service Worker', '調べています…']);
+        rows.push(['保存容量', '調べています…']);
+        rows.push(['バッテリー', '調べています…']);
+        var up = Math.round(performance.now() / 60000);
+        rows.push(['開いてからの時間', up + '分']);
+        rows.push(['データ同期（channel）', channelOrNull() ? '使える状態' : '未接続（データ用コード未設定など）']);
+        var mgr = '不明';
+        try { if (typeof isManagerAuthorized === 'function') mgr = isManagerAuthorized() ? '認証済み' : '未認証'; } catch (e) { /* 無視 */ }
+        rows.push(['店長認証', mgr]);
+        var lg = loginNameNow();
+        rows.push(['ログイン中の担当者', lg || '未ログイン']);
+        return rows;
+    }
+    function fillAsyncEnv(cells) {
+        try {
+            if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) {
+                navigator.serviceWorker.getRegistration().then(function (reg) {
+                    cells['Service Worker'].textContent = reg
+                        ? '登録済み（' + (navigator.serviceWorker.controller ? '動作中' : 'まだ制御していません') + '）'
+                        : '未登録';
+                }).catch(function () { cells['Service Worker'].textContent = '調べられませんでした'; });
+            } else cells['Service Worker'].textContent = 'この環境では使えません';
+        } catch (e) { /* 無視 */ }
+        try {
+            if (navigator.storage && navigator.storage.estimate) {
+                navigator.storage.estimate().then(function (est) {
+                    cells['保存容量'].textContent = fmtBytes(est.usage || 0) + ' 使用 / 上限 ' + fmtBytes(est.quota || 0);
+                }).catch(function () { cells['保存容量'].textContent = '調べられませんでした'; });
+            } else cells['保存容量'].textContent = 'この環境では調べられません';
+        } catch (e) { /* 無視 */ }
+        try {
+            if (navigator.getBattery) {
+                navigator.getBattery().then(function (b) {
+                    cells['バッテリー'].textContent = Math.round(b.level * 100) + '%（' + (b.charging ? '充電中' : '充電していない') + '）';
+                }).catch(function () { cells['バッテリー'].textContent = '調べられませんでした'; });
+            } else cells['バッテリー'].textContent = 'この環境では調べられません（iPhone/Safariなど）';
+        } catch (e) { /* 無視 */ }
+    }
+
+    /* ---------- 保存データ（localStorage）の件数・サイズ ---------- */
+    function storageSummary() {
+        var items = [], total = 0;
+        try {
+            for (var k = 0; k < localStorage.length; k++) {
+                var key = localStorage.key(k);
+                var size = (key.length + (localStorage.getItem(key) || '').length) * 2;
+                total += size;
+                items.push({ key: key, size: size });
+            }
+        } catch (e) { /* 無視 */ }
+        items.sort(function (a, b) { return b.size - a.size; });
+        return { count: items.length, total: total, top: items.slice(0, 12) };
+    }
+
+    /* ---------- キャッシュを消して再読み込み（保存データ・設定は消さない） ---------- */
+    function clearCachesAndReload() {
+        var jobs = [];
+        try {
+            if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+                jobs.push(navigator.serviceWorker.getRegistrations().then(function (regs) {
+                    return Promise.all(regs.map(function (r) { return r.unregister(); }));
+                }));
+            }
+        } catch (e) { /* 無視 */ }
+        try {
+            if (window.caches && caches.keys) {
+                jobs.push(caches.keys().then(function (keys) { return Promise.all(keys.map(function (k) { return caches.delete(k); })); }));
+            }
+        } catch (e) { /* 無視 */ }
+        Promise.all(jobs).catch(function () { /* 無視 */ }).then(function () { location.reload(); });
+    }
+
+    var syncTimer = null;
+    var liveTimer = null;
+    var unwatch = [];   // 開いている間だけの「変化の知らせ」の登録を解除する処理
+
+    function watch(target, type, handler) {
+        if (!target || !target.addEventListener) return;
+        target.addEventListener(type, handler);
+        unwatch.push(function () { target.removeEventListener(type, handler); });
+    }
+
+    // 変化があった時に、画面の真ん中に大きく「バッ」と出す
+    function popChange(text) {
+        var old = document.getElementById('dev-mode-pop');
+        if (old) old.remove();
+        var p = document.createElement('div');
+        p.id = 'dev-mode-pop';
+        p.textContent = text;
+        p.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2147483000;' +
+            'background:#1a237e;color:#fff;font-size:clamp(22px,6vw,36px);font-weight:bold;text-align:center;' +
+            'padding:24px 28px;border-radius:18px;box-shadow:0 8px 32px rgba(0,0,0,.45);width:max-content;max-width:86vw;pointer-events:none';
+        document.body.appendChild(p);
+        setTimeout(function () { p.remove(); }, 1800);
+    }
+
     /* ---------- 画面 ---------- */
     function closeDeveloperMode() {
         onDevicesChanged = null;
+        onLogChanged = null;
+        onSyncChanged = null;
+        if (syncTimer) { clearInterval(syncTimer); syncTimer = null; }
+        if (liveTimer) { clearInterval(liveTimer); liveTimer = null; }
+        unwatch.forEach(function (f) { f(); });
+        unwatch = [];
         var o = document.getElementById(OVERLAY_ID);
         if (o) o.remove();
     }
@@ -272,6 +490,43 @@
         tr.appendChild(th); tr.appendChild(td);
         table.appendChild(tr);
         return td;
+    }
+
+    // 開いたり閉じたりできる区画
+    function addSection(box, title, open) {
+        var d = document.createElement('details');
+        d.className = 'dev-mode-details';
+        if (open) d.open = true;
+        var sm = document.createElement('summary');
+        sm.className = 'dev-mode-section-title';
+        sm.textContent = title;
+        d.appendChild(sm);
+        var body = document.createElement('div');
+        body.className = 'dev-mode-section-body';
+        d.appendChild(body);
+        box.appendChild(d);
+        return body;
+    }
+
+    function makeBtn(text, cls, handler) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'modal-btn ' + cls;
+        b.textContent = text;
+        b.addEventListener('click', handler);
+        return b;
+    }
+
+    function copyText(text, btn, label) {
+        var done = function () { var o = label; btn.textContent = 'コピーしました'; setTimeout(function () { btn.textContent = o; }, 1500); };
+        try {
+            if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).then(done, function () { /* 無視 */ }); return; }
+        } catch (e) { /* 無視 */ }
+        try {
+            var ta = document.createElement('textarea');
+            ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+            document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); done();
+        } catch (e) { /* 無視 */ }
     }
 
     function openDeveloperMode() {
@@ -290,17 +545,16 @@
         title.textContent = '🛠 デベロッパーモード';
         box.appendChild(title);
 
+        /* --- 基本情報（常に表示） --- */
         var table = document.createElement('table');
         table.className = 'dev-mode-table';
         var ua = navigator.userAgent || '';
-
         var deviceCell = addRow(table, '端末の種類', detectDevice(ua, null));
         addRow(table, 'ブラウザ', detectBrowser(ua));
         var ipCell = addRow(table, 'IPアドレス', '調べています…');
         addRow(table, 'アプリのバージョン', (typeof APP_VERSION !== 'undefined') ? APP_VERSION : '不明');
         box.appendChild(table);
 
-        // 機種名など、対応ブラウザだけ詳しく取れる情報があれば、あとから表示を更新する
         try {
             if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
                 navigator.userAgentData.getHighEntropyValues(['model']).then(function (h) {
@@ -308,16 +562,12 @@
                 }).catch(function () { /* 無視 */ });
             }
         } catch (e) { /* 無視 */ }
-
         fetchIp().then(function (ip) {
             ipCell.textContent = ip || '取得できませんでした（通信できない状態かもしれません）';
         });
 
-        // ----- この端末の名前 -----
-        var nameTitle = document.createElement('div');
-        nameTitle.className = 'dev-mode-section-title';
-        nameTitle.textContent = 'この端末の名前';
-        box.appendChild(nameTitle);
+        /* --- この端末の名前 --- */
+        var nameBody = addSection(box, 'この端末の名前', true);
         var nameRow = document.createElement('div');
         nameRow.className = 'dev-mode-name-row';
         var nameInput = document.createElement('input');
@@ -327,33 +577,24 @@
         nameInput.maxLength = 30;
         nameInput.value = getDeviceName();
         nameInput.setAttribute('autocomplete', 'off');
-        var nameSave = document.createElement('button');
-        nameSave.type = 'button';
-        nameSave.className = 'modal-btn primary dev-mode-small-btn';
-        nameSave.textContent = '保存';
+        var nameSave = makeBtn('保存', 'primary dev-mode-small-btn', function () {});
         nameRow.appendChild(nameInput); nameRow.appendChild(nameSave);
-        box.appendChild(nameRow);
+        nameBody.appendChild(nameRow);
         var nameNote = document.createElement('div');
         nameNote.className = 'dev-mode-note';
-        nameNote.textContent = '※ブラウザは、スマホ本来の名前（「〇〇のiPhone」など）を教えてくれないため、ここで自分でつけた名前を使います。';
-        box.appendChild(nameNote);
+        nameNote.textContent = '※名前はこの端末の中だけに保存され、Firebaseや他の端末には保存・同期されません（一覧を開いた時に、返事として伝わるだけです）。';
+        nameBody.appendChild(nameNote);
 
-        // ----- ログイン中のデバイス -----
-        var devTitle = document.createElement('div');
-        devTitle.className = 'dev-mode-section-title';
-        devTitle.textContent = 'いま開いているデバイス';
-        box.appendChild(devTitle);
+        /* --- いま開いているデバイス --- */
+        var devBody = addSection(box, 'いま開いているデバイス', true);
         var devList = document.createElement('div');
         devList.className = 'dev-mode-devices';
-        box.appendChild(devList);
+        devBody.appendChild(devList);
         var devStatus = document.createElement('div');
         devStatus.className = 'dev-mode-note';
-        box.appendChild(devStatus);
-        var reBtn = document.createElement('button');
-        reBtn.type = 'button';
-        reBtn.className = 'modal-btn cancel dev-mode-small-btn';
-        reBtn.textContent = '再検索';
-        box.appendChild(reBtn);
+        devBody.appendChild(devStatus);
+        var reBtn = makeBtn('再検索', 'cancel dev-mode-small-btn', function () { search(); });
+        devBody.appendChild(reBtn);
 
         var canAsk = !!channelOrNull();
         var searchTimer = null;
@@ -371,53 +612,172 @@
             setTimeout(function () { nameSave.textContent = '保存'; }, 1500);
             renderDevices(devList, devStatus, canAsk, false);
         });
-        reBtn.addEventListener('click', search);
         search();
 
-        // ----- 効果音のテスト -----
-        var sndTitle = document.createElement('div');
-        sndTitle.className = 'dev-mode-section-title';
-        sndTitle.textContent = '効果音のテスト';
-        box.appendChild(sndTitle);
+        /* --- 環境の詳細 --- */
+        var envBody = addSection(box, '環境の詳細', false);
+        var envTable = document.createElement('table');
+        envTable.className = 'dev-mode-table';
+        var envCells = {};
+        envRows().forEach(function (r) { envCells[r[0]] = addRow(envTable, r[0], r[1]); });
+        envBody.appendChild(envTable);
+        fillAsyncEnv(envCells);
+
+        /* --- 同期の状態（通信速度など） --- */
+        var syncBody = addSection(box, '同期の状態（通信速度など）', false);
+        var syncTable = document.createElement('table');
+        syncTable.className = 'dev-mode-table';
+        syncBody.appendChild(syncTable);
+        function agoText(ms) { var sec = Math.max(0, Math.round((Date.now() - ms) / 1000)); return sec < 60 ? sec + '秒前' : Math.round(sec / 60) + '分前'; }
+        function renderSync() {
+            syncTable.textContent = '';
+            var P = window.PosSync || null;
+            if (!P) { addRow(syncTable, '同期', '仕組みが読み込まれていません'); return; }
+            var status = '不明', devs = '-', hasCode = false, stats = null;
+            try { status = P.getStatus(); } catch (e) { /* 無視 */ }
+            try { devs = P.getDeviceCount(); } catch (e) { /* 無視 */ }
+            try { hasCode = !!(P.getCode && P.getCode()); } catch (e) { /* 無視 */ }
+            try { stats = P.getStats && P.getStats(); } catch (e) { /* 無視 */ }
+            addRow(syncTable, '同期の状態', String(status));
+            addRow(syncTable, '接続中の端末数', String(devs));
+            addRow(syncTable, 'データ用コード', hasCode ? '設定済み' : '⚠ 未設定（同期しません）');
+            if (stats) {
+                addRow(syncTable, '送信 / 受信', stats.sent + ' 件 / ' + stats.received + ' 件');
+                addRow(syncTable, '通信の遅れ（平均）', stats.recentLagAvgMs + ' ms');
+            }
+            try {
+                var seen = JSON.parse(localStorage.getItem('pos_sync_last_seen') || 'null');
+                if (seen) { var k = Object.keys(seen)[0]; if (k && seen[k]) addRow(syncTable, '最後に受信', agoText(seen[k].t)); }
+            } catch (e) { /* 無視 */ }
+            addRow(syncTable, '通信テストの受信', diagPings.length ? diagPings.map(function (p) { return p.from + '（' + agoText(p.at) + '）'; }).join(' / ') : 'まだ届いていません');
+        }
+        renderSync();
+        onSyncChanged = renderSync;
+        syncTimer = setInterval(renderSync, 2000);
+        var syncBtns = document.createElement('div');
+        syncBtns.className = 'dev-mode-btn-row';
+        syncBtns.appendChild(makeBtn('📡 通信テスト', 'cancel dev-mode-small-btn', function () {
+            try {
+                var P = window.PosSync || {};
+                var label = (P.DEVICE_TAG ? String(P.DEVICE_TAG).slice(-4) : '') + ' (' + (/Mobi|Android|iPhone/i.test(navigator.userAgent) ? 'スマホ' : 'PC') + ')';
+                var c = channelOrNull();
+                if (c) c.publish('diag-ping', { label: label, t: Date.now() });
+            } catch (e) { console.warn('[dev-mode] 通信テストの送信に失敗:', e); }
+        }));
+        if (typeof window.openSyncDiag === 'function') {
+            syncBtns.appendChild(makeBtn('🔍 詳しい診断画面', 'cancel dev-mode-small-btn', function () { window.openSyncDiag(); }));
+        }
+        syncBody.appendChild(syncBtns);
+        var syncNote = document.createElement('div');
+        syncNote.className = 'dev-mode-note';
+        syncNote.textContent = '※「通信テスト」を押すと、同じデータ用コードの他の端末に合図を送ります。他の端末のデベロッパーモード（または診断画面）の「通信テストの受信」に届けば、通信できています。';
+        syncBody.appendChild(syncNote);
+
+        /* --- エラーログ --- */
+        var logBody = addSection(box, 'エラーログ', false);
+        var logBox = document.createElement('div');
+        logBox.className = 'dev-mode-log';
+        logBody.appendChild(logBox);
+        function renderLog() {
+            logBox.textContent = '';
+            if (logBuf.length === 0) {
+                var none = document.createElement('div');
+                none.className = 'dev-mode-note';
+                none.textContent = 'エラーはまだありません（このページを開いてから出たもの）。';
+                logBox.appendChild(none);
+                return;
+            }
+            logBuf.slice().reverse().forEach(function (l) {
+                var row = document.createElement('div');
+                row.className = 'dev-mode-log-row is-' + l.level;
+                row.textContent = l.time + ' ' + (l.level === 'warn' ? '⚠ ' : '✖ ') + l.text;
+                logBox.appendChild(row);
+            });
+        }
+        onLogChanged = renderLog;
+        renderLog();
+        var logBtns = document.createElement('div');
+        logBtns.className = 'dev-mode-btn-row';
+        var logCopy = makeBtn('ログをコピー', 'cancel dev-mode-small-btn', function () {
+            copyText(logBuf.map(function (l) { return l.time + ' [' + l.level + '] ' + l.text; }).join('\n'), logCopy, 'ログをコピー');
+        });
+        logBtns.appendChild(logCopy);
+        logBtns.appendChild(makeBtn('ログを消す', 'cancel dev-mode-small-btn', function () { logBuf = []; renderLog(); }));
+        logBody.appendChild(logBtns);
+
+        /* --- 保存データ --- */
+        var stBody = addSection(box, '保存データ（localStorage）', false);
+        var stTable = document.createElement('table');
+        stTable.className = 'dev-mode-table';
+        function renderStorage() {
+            var st = storageSummary();
+            stTable.textContent = '';
+            addRow(stTable, '項目の数', st.count + ' 件');
+            addRow(stTable, '合計サイズ（概算）', fmtBytes(st.total) + '（上限の目安は約5MB）');
+            st.top.forEach(function (it, n) { addRow(stTable, (n === 0 ? '大きい順: ' : '') + it.key, fmtBytes(it.size)); });
+        }
+        renderStorage();
+        stBody.appendChild(stTable);
+        var stNote = document.createElement('div');
+        stNote.className = 'dev-mode-note';
+        stNote.textContent = '※見るだけです。ここからデータを消したり書き換えたりはしません。';
+        stBody.appendChild(stNote);
+
+        /* --- 効果音のテスト --- */
+        var sndBody = addSection(box, '効果音のテスト', false);
         var sndGrid = document.createElement('div');
         sndGrid.className = 'dev-mode-sound-grid';
         soundTests().forEach(function (t) {
-            var b = document.createElement('button');
-            b.type = 'button';
-            b.className = 'modal-btn cancel dev-mode-sound-btn';
-            b.textContent = '▶ ' + t[0];
-            if (!t[2]) { b.disabled = true; b.title = 'この画面では使えません'; }
-            b.addEventListener('click', function () {
+            var b = makeBtn('▶ ' + t[0], 'cancel dev-mode-sound-btn', function () {
                 try { t[1](); } catch (e) { console.warn('[dev-mode] 効果音のテストに失敗:', e); }
             });
+            if (!t[2]) { b.disabled = true; b.title = 'この画面では使えません'; }
             sndGrid.appendChild(b);
         });
-        box.appendChild(sndGrid);
+        sndBody.appendChild(sndGrid);
         var sndNote = document.createElement('div');
         sndNote.className = 'dev-mode-note';
         sndNote.textContent = '※音は端末の音量に従います。';
-        box.appendChild(sndNote);
+        sndBody.appendChild(sndNote);
 
+        /* --- ツール --- */
+        var toolBody = addSection(box, 'ツール', false);
+        var toolGrid = document.createElement('div');
+        toolGrid.className = 'dev-mode-sound-grid';
+        toolGrid.appendChild(makeBtn('🔄 再読み込み', 'cancel dev-mode-sound-btn', function () { location.reload(); }));
+        var armed = false, armTimer = null;
+        var clrBtn = makeBtn('🧹 キャッシュを消して再読み込み', 'cancel dev-mode-sound-btn', function () {
+            if (!armed) {
+                armed = true;
+                clrBtn.textContent = 'もう一度押すと実行します';
+                clearTimeout(armTimer);
+                armTimer = setTimeout(function () { armed = false; clrBtn.textContent = '🧹 キャッシュを消して再読み込み'; }, 4000);
+                return;
+            }
+            clearCachesAndReload();
+        });
+        toolGrid.appendChild(clrBtn);
+        toolBody.appendChild(toolGrid);
+        var toolNote = document.createElement('div');
+        toolNote.className = 'dev-mode-note';
+        toolNote.textContent = '※キャッシュ（古いファイルの控え）とService Workerだけを消します。商品・履歴・設定などの保存データは消えません。「古い画面のまま直らない」時に使います。';
+        toolBody.appendChild(toolNote);
+
+        /* --- 下のボタン --- */
         var group = document.createElement('div');
         group.className = 'modal-btn-group';
-        var copyBtn = document.createElement('button');
-        copyBtn.type = 'button';
-        copyBtn.className = 'modal-btn primary';
-        copyBtn.textContent = 'コピー';
-        copyBtn.addEventListener('click', function () {
-            var lines = Array.prototype.map.call(table.querySelectorAll('tr'), function (tr) {
-                return tr.children[0].textContent + ': ' + tr.children[1].textContent;
-            }).join('\n');
-            var done = function () { copyBtn.textContent = 'コピーしました'; setTimeout(function () { copyBtn.textContent = 'コピー'; }, 1500); };
-            try {
-                if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(lines).then(done, function () { /* 無視 */ });
-            } catch (e) { /* 無視 */ }
+        var copyBtn = makeBtn('全情報をコピー', 'primary', function () {
+            var parts = [];
+            Array.prototype.forEach.call(table.querySelectorAll('tr'), function (tr) { parts.push(tr.children[0].textContent + ': ' + tr.children[1].textContent); });
+            parts.push('--- 環境 ---');
+            Array.prototype.forEach.call(envTable.querySelectorAll('tr'), function (tr) { parts.push(tr.children[0].textContent + ': ' + tr.children[1].textContent); });
+            parts.push('--- 他のデバイス ---');
+            Object.keys(foundDevices).forEach(function (k) { var d = foundDevices[k]; parts.push((d.name || '名前未設定') + ' / ' + d.kind + ' / ' + d.browser + ' / ' + (d.login ? 'ログイン中:' + d.login : '未ログイン')); });
+            parts.push('--- エラーログ ---');
+            logBuf.forEach(function (l) { parts.push(l.time + ' [' + l.level + '] ' + l.text); });
+            copyText(parts.join('\n'), copyBtn, '全情報をコピー');
         });
-        var closeBtn = document.createElement('button');
-        closeBtn.type = 'button';
-        closeBtn.className = 'modal-btn cancel';
-        closeBtn.textContent = '閉じる';
-        closeBtn.addEventListener('click', closeDeveloperMode);
+        var closeBtn = makeBtn('閉じる', 'cancel', closeDeveloperMode);
         group.appendChild(copyBtn);
         group.appendChild(closeBtn);
         box.appendChild(group);
@@ -426,6 +786,51 @@
         // 枠の外をタップしても閉じない（連打の続きで、うっかり閉じてしまわないように）。閉じるのは「閉じる」ボタンだけ。
         document.body.appendChild(overlay);
         overlay.style.display = 'flex';
+
+        /* --- 変化した瞬間に書き換える --- */
+        function refreshEnv() {
+            envRows().forEach(function (r) {
+                if (r[1] !== '調べています…' && envCells[r[0]]) envCells[r[0]].textContent = r[1];
+            });
+        }
+        function onNetwork(text) {
+            refreshEnv();
+            if (text) popChange(text);
+            fetchIp().then(function (ip) { ipCell.textContent = ip || '取得できませんでした（通信できない状態かもしれません）'; });
+        }
+        watch(window, 'online', function () { onNetwork('📶 ネットにつながりました'); });
+        watch(window, 'offline', function () { onNetwork('📵 オフラインになりました'); });
+        watch(navigator.connection, 'change', function () { onNetwork(''); });
+        watch(window, 'resize', refreshEnv);
+        if (navigator.getBattery) {
+            navigator.getBattery().then(function (b) {
+                if (!overlay.isConnected) return;   // 調べている間に閉じられた
+                function show() { fillAsyncEnv(envCells); }
+                watch(b, 'chargingchange', function () {
+                    show();
+                    popChange(b.charging ? '🔌 充電を始めました' : '🔋 充電器が抜かれました');
+                });
+                watch(b, 'levelchange', show);
+            }).catch(function () { /* 無視 */ });
+        }
+
+        /* --- 開いている間は、中身を自動で書き換える（知らせが来ない項目の分） --- */
+        var tick = 0;
+        liveTimer = setInterval(function () {
+            tick++;
+            // 環境の詳細（「調べています…」の項目は fillAsyncEnv が入れ直す）
+            refreshEnv();
+            fillAsyncEnv(envCells);
+            renderStorage();
+            // 他の端末：5秒ごとに呼びかけ直し、12秒返事がない端末は一覧から外す
+            if (tick % 5 === 0 && channelOrNull()) { canAsk = true; sendPing(true); }
+            Object.keys(foundDevices).forEach(function (k) {
+                if (Date.now() - foundDevices[k].seenAt > 12000) delete foundDevices[k];
+            });
+            if (tick > 5) renderDevices(devList, devStatus, canAsk, false);
+            // IPアドレスは外部サービスに聞くので、30秒ごと
+            if (tick % 30 === 0) fetchIp().then(function (ip) { if (ip) ipCell.textContent = ip; });
+        }, 1000);
     }
 
     window.openDeveloperMode = openDeveloperMode;

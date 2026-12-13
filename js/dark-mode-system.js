@@ -681,6 +681,9 @@ function markCustomerInfoPickers() {
             let p = b.parentElement;
             for (let d = 0; p && d < 6; d++, p = p.parentElement) {
                 if (p.hasAttribute(NM_KEEP_BUTTONS_ATTR)) return;
+                // 【v18】「画面」全体まで上がったら打ち切る（そこから上は対象外になる大きさなので結果は同じ）。
+                // 画面全体の textContent（巨大な文字列）を毎回作る重い処理を避けるため。
+                if (p === document.body || p === document.documentElement || p.classList.contains('screen') || /-screen$/.test(p.id || '')) return;
                 const tx = p.textContent || '';
                 if (tx.includes('お客様について') && tx.includes('年齢層')) {
                     if (isReasonableCustomerInfoBox(p)) p.setAttribute(NM_KEEP_BUTTONS_ATTR, '1');
