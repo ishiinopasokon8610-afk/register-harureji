@@ -35,7 +35,17 @@
     if (window.__mobileNotifFixLoaded) return;
     window.__mobileNotifFixLoaded = true;
 
-    var DEFAULT_ICON = (typeof DEFAULT_NOTIFICATION_ICON_URL !== 'undefined') ? DEFAULT_NOTIFICATION_ICON_URL : '';
+    // 通知のアイコンと通知音（register-harureji リポジトリの filefolder/ フォルダに置いたもの）
+    //   ふつうの通知のアイコン … register-icon
+    //   緊急（とっても）の通知のアイコン … NotifyIconGeneratedAumid_14814948363342896378
+    //     （同期・バックアップの失敗、店員呼び出し、店長認証の失敗が続いたとき）
+    //   通知音 … Windows_Notify_System_Generic.wav
+    var FILE_BASE = 'https://ishiinopasokon8610-afk.github.io/register-harureji/filefolder/';
+    var NORMAL_ICON = FILE_BASE + 'register-icon.png';
+    var URGENT_ICON = FILE_BASE + 'NotifyIconGeneratedAumid_14814948363342896378.png';
+    var NOTIFY_SOUND_URL = FILE_BASE + 'Windows_Notify_System_Generic.wav';
+    var DEFAULT_ICON = NORMAL_ICON;
+    window.HARU_NOTIFICATION_ICONS = { normal: NORMAL_ICON, urgent: URGENT_ICON };
     var enabledCache;   // true / false / undefined（まだ決めていない）
     var lastChimeAt = 0;
     if (typeof window.playUpdateNoticeSound === 'function' && !window.playUpdateNoticeSound.__chimeTrack) {
@@ -116,6 +126,21 @@
     }
     window.isDesktopNotificationEnabled = isEnabled;
 
+    /* ---------- 通知音 ---------- */
+    // filefolder/ の通知音を鳴らす。鳴らせなかった（ファイルが無い等）場合は、これまでの音で代わりに知らせる
+    var notifyAudio = null;
+    function playFallbackChime() {
+        try { if (typeof playUpdateNoticeSound === 'function') playUpdateNoticeSound(); else if (typeof playSound === 'function') playSound('click'); } catch (e) { /* 無視 */ }
+    }
+    function playNotifySound() {
+        try {
+            if (!notifyAudio) notifyAudio = new Audio(NOTIFY_SOUND_URL);
+            notifyAudio.currentTime = 0;
+            var p = notifyAudio.play();
+            if (p && p.catch) p.catch(playFallbackChime);
+        } catch (e) { playFallbackChime(); }
+    }
+
     /* ---------- 画面上のお知らせ ---------- */
     function showInAppToast(title, body, iconUrl) {
         var wrap = document.getElementById('haru-notif-toast-wrap');
@@ -154,16 +179,15 @@
 
         // 音とバイブレーション（端末の音量に従う。音量0なら鳴らない）
         // （アップデート通知など、直前に同じ通知音がすでに鳴っていれば、重ねて鳴らさない）
-        if (Date.now() - lastChimeAt > 1500) {
-            try { if (typeof playUpdateNoticeSound === 'function') playUpdateNoticeSound(); else if (typeof playSound === 'function') playSound('click'); } catch (e) { /* 無視 */ }
-        }
+        if (Date.now() - lastChimeAt > 1500) playNotifySound();
         try { if (navigator.vibrate) navigator.vibrate([120, 60, 120]); } catch (e) { /* 無視 */ }
     }
 
     /* ---------- OS通知（画面が見えていない間） ---------- */
-    function showOsNotification(title, body, iconUrl) {
+    function showOsNotification(title, body, iconUrl, urgent) {
         if (osPermission() !== 'granted') return;
-        var options = { body: body || '', icon: iconUrl || DEFAULT_ICON, badge: iconUrl || DEFAULT_ICON, vibrate: [120, 60, 120] };
+        var options = { body: body || '', icon: iconUrl || DEFAULT_ICON, badge: iconUrl || DEFAULT_ICON, vibrate: urgent ? [300, 100, 300, 100, 300] : [120, 60, 120] };
+        if (urgent) options.requireInteraction = true;   // 緊急は、閉じるまで画面に残す（パソコン）
         try {
             if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) {
                 navigator.serviceWorker.getRegistration().then(function (reg) {
@@ -180,11 +204,23 @@
         } catch (e) { /* 出せない端末は何もしない */ }
     }
 
-    window.fireDesktopNotification = function (title, body, iconUrl) {
+    // 使い方:
+    //   fireDesktopNotification(title, body)                         … ふつう（register-icon）
+    //   fireDesktopNotification(title, body, null, { urgent: true }) … 緊急（緊急用アイコン）
+    //   fireUrgentNotification(title, body)                          … 上と同じ（短い書き方）
+    window.fireDesktopNotification = function (title, body, iconUrl, opts) {
         if (!isEnabled()) return;
-        var icon = iconUrl || DEFAULT_ICON;
-        if (document.visibilityState === 'visible') showInAppToast(title, body, icon);
-        else if (!pushReceiverOn()) showOsNotification(title, body, icon);   // スマホ通知がONなら、プッシュ通知が届くので重ねて出さない
+        var urgent = !!(opts && (opts.urgent === true || opts.level === 'urgent'));
+        var icon = urgent ? URGENT_ICON : (iconUrl || DEFAULT_ICON);
+        if (document.visibilityState === 'visible') {
+            showInAppToast(title, body, icon);
+            // 緊急は、パソコンでは画面を見ている間もOS通知（パソコン通知）を出す
+            if (urgent && !isMobileDevice()) showOsNotification(title, body, icon, true);
+        } else if (!pushReceiverOn()) showOsNotification(title, body, icon, urgent);   // スマホ通知がONなら、プッシュ通知が届くので重ねて出さない
+    };
+
+    window.fireUrgentNotification = function (title, body) {
+        return window.fireDesktopNotification(title, body, null, { urgent: true });
     };
 
     /* ---------- ON/OFFボタン ---------- */
@@ -237,4 +273,5 @@
     updateNotifButtonState();
     window.addEventListener('load', function () { updateNotifButtonState(); setTimeout(updateNotifButtonState, 1500); });
     window.haruTestNotification = function () { window.fireDesktopNotification('🔔 テスト通知', 'この通知が見えていれば、設定は大丈夫です。'); };
+    window.haruTestUrgentNotification = function () { window.fireUrgentNotification('🚨 緊急テスト通知', '緊急用のアイコンで表示されていれば大丈夫です。'); };
 })();

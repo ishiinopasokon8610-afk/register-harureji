@@ -9,6 +9,7 @@
 // を表示する。あわせて
 //   ・この端末の名前の設定（「レジ用スマホ」など。ブラウザは端末本来の名前を教えてくれないため、自分でつける）
 //   ・いまアプリを開いている他の端末の一覧（端末の名前・種類・ブラウザ・ログイン中の担当者）
+//   ・通知のテスト（ふつう／緊急の通知を、この端末や他の端末に出してみる。通知の状態も表示）
 //   ・効果音のテスト（鳴らしたい音のボタンを押すと、その音が鳴る）
 //   ・環境の詳細（ページのアドレス・ネット接続・画面サイズ・CPU/メモリ・バッテリー・保存容量・
 //     アプリとして起動しているか・Service Worker など）
@@ -258,6 +259,16 @@
                 if (onSyncChanged) onSyncChanged();
             });
         } catch (e) { /* 無視 */ }
+        // 他の端末の「通知のテスト」から届いたテスト通知を、この端末で出す
+        try {
+            c.subscribe('dev-notify-test', function (m) {
+                var d = (m && m.data) || {};
+                if ((m && m.own) || d.from === getDeviceId()) return;
+                if (Date.now() - subscribedAt < 4000) return;           // 開いた直後に再生される古い合図は無視
+                if (Math.abs(Date.now() - (d.at || 0)) > 60000) return; // 古い合図は無視
+                fireTestNotice(!!d.urgent, d.name || '');
+            });
+        } catch (e) { /* 無視 */ }
     }
     var diagPings = [];
     var onSyncChanged = null;
@@ -298,6 +309,26 @@
         });
         statusEl.textContent = !canAsk ? '※データ用コードが未設定のため、他の端末は調べられません。'
             : (waiting ? '他の端末の返事を待っています…' : (all.length === 1 ? '他に応答した端末はありません（アプリを開いている端末だけが表示されます）。' : ''));
+    }
+
+    /* ---------- 通知のテスト ---------- */
+    function fireTestNotice(urgent, from) {
+        var title = (urgent ? '🚨 緊急のテスト通知' : '🔔 テスト通知') + (from ? '（' + from + 'から）' : '');
+        var body = 'デベロッパーモードからのテスト通知です。' + (urgent ? '緊急用のアイコンで出ています。' : '');
+        if (urgent && typeof window.fireUrgentNotification === 'function') window.fireUrgentNotification(title, body);
+        else if (typeof window.fireDesktopNotification === 'function') window.fireDesktopNotification(title, body);
+    }
+    function notifState() {
+        var on = false;
+        try { on = typeof window.isDesktopNotificationEnabled === 'function' && !!window.isDesktopNotificationEnabled(); } catch (e) { /* 無視 */ }
+        var perm = (typeof Notification !== 'undefined') ? Notification.permission : 'unsupported';
+        var permText = { granted: '許可済み', denied: '拒否されています（ブラウザの設定から許可が必要）', 'default': 'まだ許可を聞いていません', unsupported: 'この端末・ブラウザは非対応' }[perm] || String(perm);
+        var pushOn = false;
+        try { pushOn = localStorage.getItem('pos_sync_push_receiver') === 'true'; } catch (e) { /* 無視 */ }
+        var pushOk = ('serviceWorker' in navigator) && ('PushManager' in window) && typeof Notification !== 'undefined';
+        var pushText = pushOn ? 'ON' : 'OFF';
+        if (!pushOk) pushText += '（この端末・ブラウザはスマホ通知に非対応）';
+        return { on: on, perm: permText, push: pushText };
     }
 
     /* ---------- 効果音のテスト ---------- */
@@ -722,6 +753,64 @@
         stNote.className = 'dev-mode-note';
         stNote.textContent = '※見るだけです。ここからデータを消したり書き換えたりはしません。';
         stBody.appendChild(stNote);
+
+        /* --- 通知のテスト --- */
+        var ntBody = addSection(box, '通知のテスト（スマホ・パソコン）', false);
+        var ntTable = document.createElement('table');
+        ntTable.className = 'dev-mode-table';
+        ntBody.appendChild(ntTable);
+        function renderNotifState() {
+            ntTable.textContent = '';
+            var s = notifState();
+            addRow(ntTable, '通知（この端末）', s.on ? 'ON' : 'OFF（OFFのときは何も出ません。ホームの通知ボタンでONにしてください）');
+            addRow(ntTable, 'OSの通知の許可', s.perm);
+            addRow(ntTable, 'スマホ通知（プッシュ）', s.push);
+        }
+        renderNotifState();
+        var ntGrid = document.createElement('div');
+        ntGrid.className = 'dev-mode-sound-grid';
+        var ntStatus = document.createElement('div');
+        ntStatus.className = 'dev-mode-note';
+        function afterNotifTest() { setTimeout(renderNotifState, 500); }
+        function delayedTest(btn, urgent) {
+            var label = btn.textContent;
+            btn.disabled = true;
+            btn.textContent = '5秒後に出します…';
+            setTimeout(function () {
+                fireTestNotice(urgent, '');
+                btn.disabled = false;
+                btn.textContent = label;
+                afterNotifTest();
+            }, 5000);
+        }
+        function sendToOthers(urgent) {
+            var c = channelOrNull();
+            if (!c) { ntStatus.textContent = '※データ用コードが未設定のため、他の端末には送れません。'; return; }
+            try {
+                c.publish('dev-notify-test', { from: getDeviceId(), name: myInfo().name, urgent: !!urgent, at: Date.now() });
+                ntStatus.textContent = '他の端末に送りました（アプリを開いている端末にだけ届きます）。';
+            } catch (e) { ntStatus.textContent = '送れませんでした。'; console.warn('[dev-mode] テスト通知の送信に失敗:', e); }
+        }
+        var ntButtons = [
+            ['🔔 ふつうの通知を出す', function () { fireTestNotice(false, ''); afterNotifTest(); }],
+            ['🚨 緊急の通知を出す', function () { fireTestNotice(true, ''); afterNotifTest(); }],
+            ['⏱ 5秒後にふつうの通知', function (b) { delayedTest(b, false); }],
+            ['⏱ 5秒後に緊急の通知', function (b) { delayedTest(b, true); }],
+            ['📲 他の端末にふつうの通知を送る', function () { sendToOthers(false); }],
+            ['📲 他の端末に緊急の通知を送る', function () { sendToOthers(true); }]
+        ];
+        ntButtons.forEach(function (nb) {
+            var b = makeBtn(nb[0], 'cancel dev-mode-sound-btn', function () {
+                try { nb[1](b); } catch (e) { console.warn('[dev-mode] 通知のテストに失敗:', e); }
+            });
+            ntGrid.appendChild(b);
+        });
+        ntBody.appendChild(ntGrid);
+        ntBody.appendChild(ntStatus);
+        var ntNote = document.createElement('div');
+        ntNote.className = 'dev-mode-note';
+        ntNote.textContent = '※画面を見ている間は、画面の上にお知らせが出ます（緊急は、パソコンでは同時にOSの通知も出ます）。画面を見ていない間のOS通知を試すときは、「5秒後に出す」を押してから、別のタブやアプリに切り替えてください（スマホの画面ロック中は、5秒後の通知が出ないことがあります）。スマホ通知がONの端末は、画面を見ていない間はプッシュ通知の担当なので、ここではOS通知は出ません。「他の端末に送る」は、アプリを開いている他の端末に、通知を出させるテストです。アプリを閉じている端末に届くスマホ通知（プッシュ）そのものの送信テストは、まだありません。';
+        ntBody.appendChild(ntNote);
 
         /* --- 効果音のテスト --- */
         var sndBody = addSection(box, '効果音のテスト', false);
