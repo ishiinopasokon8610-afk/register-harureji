@@ -90,6 +90,12 @@
     }
 
     function ensureButton() {
+        // 【軽量化】すでに「保留一覧」の直前に置けていれば、画面全体のボタン探しをしない
+        const existing = document.getElementById(BTN_ID);
+        if (existing && existing.isConnected) {
+            const next = existing.nextElementSibling;
+            if (next && next.tagName === 'BUTTON' && (next.textContent || '').includes(HOLD_LABEL)) return;
+        }
         const holdBtn = findHoldListButton();
         if (!holdBtn || !holdBtn.parentNode) return;
 

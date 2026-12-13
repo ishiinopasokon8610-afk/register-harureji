@@ -27,7 +27,7 @@
 // ==========================================
 
 // ★リリースのたびに、この値を書き換えてください★
-const APP_VERSION = 'v3.0.84';
+const APP_VERSION = 'v3.0.85';
 
 // このファイル自身のURL（script要素のsrcから逆算する。
 // index.html側でファイル名を変更・移動していても追従できるようにするため）
@@ -142,6 +142,42 @@ function isTouchPanelInUse() {
     return false;
 }
 
+// 【追加】アップデートのお知らせが出た時に鳴らす通知音。
+// iPhoneの充電開始音のような、短く澄んだ「ピロン♪」（低→高の2音、ベルのように余韻が残る）。
+// 音声ファイルは使わず、ブラウザのWeb Audioで鳴らす（端末の音量に従う。音量0なら鳴らない）。
+// ブラウザの仕様で、画面を一度も操作していない間は鳴らないことがある（その場合は何もしない）。
+let _updateNoticeSoundCtx = null;
+function playUpdateNoticeSound() {
+    try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        if (!_updateNoticeSoundCtx) _updateNoticeSoundCtx = new AC();
+        const ctx = _updateNoticeSoundCtx;
+        if (ctx.state === 'suspended') ctx.resume();
+
+        // ベルのような1音：基本音＋高い倍音（2.01倍）を重ね、すっと立ち上がって自然に消える
+        const bell = (freq, start, total, peak) => {
+            [[1, peak], [2.01, peak * 0.28]].forEach(([mult, vol]) => {
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(freq * mult, start);
+                gain.gain.setValueAtTime(0.0001, start);
+                gain.gain.exponentialRampToValueAtTime(vol, start + 0.008);
+                gain.gain.exponentialRampToValueAtTime(0.0001, start + total);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start(start);
+                osc.stop(start + total + 0.05);
+            });
+        };
+
+        const t0 = ctx.currentTime + 0.01;
+        bell(1175, t0, 0.35, 0.30);          // 1音目 D6（ピ）
+        bell(1760, t0 + 0.11, 0.85, 0.34);   // 2音目 A6（ロン）… 少し長く余韻を残す
+    } catch (e) { /* 音が出せなくてもお知らせは出す */ }
+}
+
 function showUpdateAvailableNotice(latestVersion) {
     if (document.getElementById('app-update-notice')) return;
     if (isTouchPanelInUse()) return;
@@ -149,6 +185,9 @@ function showUpdateAvailableNotice(latestVersion) {
     // 同じバージョンへの通知は、一度閉じたら再表示しない
     const dismissed = sessionStorage.getItem(UPDATE_CHECK_DISMISSED_KEY);
     if (dismissed === latestVersion) return;
+
+    // お知らせが出たことを「ぽん」という音で知らせる
+    playUpdateNoticeSound();
 
     // タブを見ていなくても気づけるよう、デスクトップ通知（notifications-system.js）
     // が有効な場合はそちらでも知らせる（無ければ何もしない）

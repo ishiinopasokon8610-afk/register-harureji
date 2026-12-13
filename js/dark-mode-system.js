@@ -4,6 +4,18 @@
 // 画面全体の配色を切り替える「通常／ライトモード／ナイトモード／
 // デバイスに合わせる」ボタン
 // ------------------------------------------
+// 【v18での追加改訂・動作の軽量化】
+// 低スペックのスマホで、画面の切り替え（ホームに戻るなど）に数秒かかる原因が
+// このファイルだった（Chromeの計測で、処理時間の約87%が
+// scanForNightMode / classifyElementForNightMode）。見た目は変えず、次の3点で軽くした。
+//  ① 1.2秒ごとの再走査は、「いま画面に見えている要素」だけにした
+//     （隠れている画面・ポップアップの中身は、新しく追加された時に一度判定済みのため）。
+//     要素の表示チェックを先にまとめて行い、そのあとで色の書き換えをする
+//     （読み書きを交互にしない＝画面の再計算を何度も起こさない）。
+//  ② 画面を切り替えた時は、モードが変わっていなければ全体の走査をやめ、
+//     見えている要素だけを軽く確認する（客用画面の出入りでモードが変わる時は、従来どおり）。
+//  ③ 再走査にかかった時間が長い端末では、間隔を自動で長くする（最短1.2秒〜最長15秒）。
+// ------------------------------------------
 // 【v14での追加改訂】
 // 「ホーム画面・客用画面の長押し進捗バーが、最後まで押しきる前に
 // 一瞬で満タンになってしまう（先走る）」という報告があった。
@@ -799,6 +811,32 @@ function scanForNightMode(root) {
     }
 }
 
+// 【v18で追加】いま画面に見えている要素だけを判定する（隠れた画面・ポップアップは飛ばす）。
+// 先に「見えている要素」を全部集めてから（読み取りだけ）、そのあとでまとめて判定・上書きする。
+function nmIsRendered(el) {
+    try {
+        if (typeof el.checkVisibility === 'function') return el.checkVisibility();
+        return el.getClientRects().length > 0;
+    } catch (e) { return true; }
+}
+function nmCollectVisible(el, out) {
+    if (el.nodeType !== 1) return;
+    if (el !== document.body && !nmIsRendered(el)) {
+        // display:contents の要素は自分は描画されないが、子は見えることがある
+        let contents = false;
+        try { contents = window.getComputedStyle(el).display === 'contents'; } catch (e) { /* 無視 */ }
+        if (!contents) return;
+    }
+    out.push(el);
+    for (let c = el.firstElementChild; c; c = c.nextElementSibling) nmCollectVisible(c, out);
+}
+function scanVisibleForNightMode(root) {
+    if (!root || root.nodeType !== 1) return;
+    const list = [];
+    nmCollectVisible(root, list);
+    list.forEach(classifyElementForNightMode);
+}
+
 let nightModeMutationObserver = null;
 let nightModeRescanTimer = null;
 
@@ -830,9 +868,18 @@ function startNightModeAutoScan(mode) {
         nightModeMutationObserver.observe(document.body, { childList: true, subtree: true });
     }
     if (!nightModeRescanTimer) {
-        nightModeRescanTimer = setInterval(() => {
-            runNightModeBatch(() => { markCustomerInfoPickers(); scanForNightMode(document.body); });
-        }, 1200);
+        // 【v18】見えている要素だけを再走査し、時間がかかる端末では間隔を自動で長くする
+        const tick = () => {
+            if (!currentForceMode) { nightModeRescanTimer = null; return; }
+            let cost = 0;
+            if (!document.hidden) {
+                const t0 = performance.now();
+                runNightModeBatch(() => { markCustomerInfoPickers(); scanVisibleForNightMode(document.body); });
+                cost = performance.now() - t0;
+            }
+            nightModeRescanTimer = setTimeout(tick, Math.min(15000, Math.max(1200, cost * 8)));
+        };
+        nightModeRescanTimer = setTimeout(tick, 1200);
     }
 }
 
@@ -1140,8 +1187,20 @@ function applyPosColorMode(mode, opts) {
 // 入った・出たタイミングでライトモードの適用/解除を切り替えるため）。
 // ユーザーが選んだモード自体（保存値・ボタンのハイライト）は変えない
 // ので、音声案内やクリック音は鳴らさない（silent固定）。
+let nmScreenChangeScanTimer = null;
 function reapplyColorModeForScreenChange() {
-    applyPosColorMode(getPosColorMode(), { silent: true });
+    const mode = getPosColorMode();
+    const eff = computeEffectiveForceMode(mode);
+    // 【v18】強制するモードが変わっていなければ、全体の走査はしない（見えている要素だけ軽く確認）
+    if (eff && eff === currentForceMode && nightModeMutationObserver) {
+        clearTimeout(nmScreenChangeScanTimer);
+        nmScreenChangeScanTimer = setTimeout(() => {
+            if (!currentForceMode) return;
+            runNightModeBatch(() => { markCustomerInfoPickers(); scanVisibleForNightMode(document.body); });
+        }, 60);
+        return;
+    }
+    applyPosColorMode(mode, { silent: true });
 }
 
 // 【v11で追加】ui.js の showScreen() を直接編集せず、他の追加機能

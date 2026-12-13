@@ -2,7 +2,7 @@
 // auth-input-mask-system.js
 // ------------------------------------------
 // 店長認証・店員認証などの「バーコード／パスワード入力欄」で、入力中の文字を
-// 「●●●●」と伏せ字にする（後ろから画面をのぞかれても読み取れないように）。
+// 「●●●●」と伏せ字にする（type="text"＋CSSで伏せ字。パスワードマネージャーを起動させない）（後ろから画面をのぞかれても読み取れないように）。
 // バーコードスキャナーで読み取る場合も、そのまま使える。
 //
 // 対象：店長認証、お会計履歴の認証、担当者ログイン、店員認証（返金など）、一時停止の解除
@@ -25,12 +25,21 @@
     function mask(el) {
         if (!el || el.dataset.authMasked) return;
         el.dataset.authMasked = '1';
-        try { el.type = 'password'; } catch (e) { /* 無視 */ }
-        // ブラウザのパスワード保存・自動入力を出さない
-        el.setAttribute('autocomplete', 'new-password');
+        // 【変更】type="password" にすると、ブラウザの「パスワードを保存／自動入力」が起動してしまう。
+        // そのため普通の文字入力欄（type="text"）のまま、CSS（style.css の .auth-masked）で
+        // 入力した文字を「●」で伏せ表示にする。
+        try { el.type = 'text'; } catch (e) { /* 無視 */ }
+        el.classList.add('auth-masked');
+        // ブラウザ・パスワードマネージャーの保存／自動入力を出さない
+        el.setAttribute('autocomplete', 'off');
+        el.setAttribute('name', 'no-save-' + (el.id || 'auth'));
         el.setAttribute('autocapitalize', 'off');
         el.setAttribute('autocorrect', 'off');
         el.setAttribute('spellcheck', 'false');
+        el.setAttribute('data-lpignore', 'true');       // LastPass
+        el.setAttribute('data-1p-ignore', 'true');      // 1Password
+        el.setAttribute('data-bwignore', 'true');       // Bitwarden
+        el.setAttribute('data-form-type', 'other');     // Dashlane など
     }
 
     function scan() {

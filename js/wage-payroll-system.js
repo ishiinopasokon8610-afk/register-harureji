@@ -2,6 +2,8 @@
 // wage-payroll-system.js
 // タイムカードの記録から「給与計算」を行う機能
 // ------------------------------------------
+// 【変更】「給与管理」（データ管理内）の設定画面は廃止し、担当者管理の「雇用区分」表の右側に
+//   計算方法・時給・日給をまとめた。
 // 【できること】
 //   ① データ管理画面に「💰 給与管理」ボタンを追加。
 //      押すと、雇用区分（アルバイト／パート／従業員）ごとに
@@ -300,180 +302,19 @@ function formatMinutesAsHM(totalMinutes) {
 }
 
 /* =========================================================
-   ① データ管理画面：「給与管理」ボタン＋設定モーダル
+   ② 担当者管理画面：雇用区分＋給与設定（時給・日給）をひとつの表にまとめる
+   ------------------------------------------
+   【考え方】単価は「雇用区分ごと」に決まる（担当者ごとではない）。
+   そのため、同じ雇用区分の担当者の行は、どの行で金額を変えても
+   同じ区分の他の行にも同時に反映される。
    ========================================================= */
 
-function ensurePayrollSettingsButtonBlock() {
-    if (document.getElementById('payroll-settings-entry-block')) return;
-    const container = document.getElementById('migration-screen');
-    if (!container) return;
-
-    const block = document.createElement('div');
-    block.id = 'payroll-settings-entry-block';
-    block.className = 'migration-block';
-    block.style.cssText = 'background:#e8f5e9; border:2px solid #66bb6a; padding:15px; border-radius:6px; margin-top:15px;';
-    block.innerHTML = `
-        <h3 class="migration-title" style="color:#2e7d32;">💰 給与管理</h3>
-        <p style="font-size:13px; color:#555; margin:0 0 10px;">雇用区分（アルバイト／パート／従業員）ごとに、平日・休日の時給や日給を設定できます。</p>
-        <button onclick="openPayrollSettingsModal()" style="background:#43a047; color:white; border:none; padding:10px 16px; border-radius:4px; font-weight:bold; cursor:pointer;">給与管理を開く</button>
-    `;
-    container.appendChild(block);
-}
-
-function ensurePayrollSettingsModal() {
-    if (document.getElementById('payroll-settings-modal')) return;
-
-    const modal = document.createElement('div');
-    modal.id = 'payroll-settings-modal';
-    modal.className = 'modal-overlay';
-    modal.style.zIndex = '2500';
-
-    let sectionsHtml = '';
-    EMPLOYMENT_TYPES.forEach(t => {
-        sectionsHtml += `
-        <div style="border:1px solid #ddd; border-radius:6px; padding:12px; margin-bottom:12px; text-align:left;">
-            <h4 style="margin:0 0 8px; color:#2e7d32;">${escapeHtml(t.label)}</h4>
-            <label style="display:block; font-size:13px; font-weight:bold; margin-bottom:6px;">
-                計算方法：
-                <select id="wage-mode-${t.id}" class="modal-input small" style="width:auto; display:inline-block; margin-left:6px;" onchange="updateWageModeFieldsVisibility('${t.id}')">
-                    <option value="hourly">時給で計算</option>
-                    <option value="daily">日給（固定）で計算</option>
-                </select>
-            </label>
-            <div id="wage-hourly-fields-${t.id}" style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-                <label style="font-size:12px;">平日 時給(円/時間)
-                    <input type="number" id="wage-weekday-hourly-${t.id}" class="modal-input small" min="0" step="1">
-                </label>
-                <label style="font-size:12px;">休日 時給(円/時間)
-                    <input type="number" id="wage-holiday-hourly-${t.id}" class="modal-input small" min="0" step="1">
-                </label>
-            </div>
-            <div id="wage-daily-fields-${t.id}" style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-                <label style="font-size:12px;">平日 日給(円/日)
-                    <input type="number" id="wage-weekday-daily-${t.id}" class="modal-input small" min="0" step="1">
-                </label>
-                <label style="font-size:12px;">休日 日給(円/日)
-                    <input type="number" id="wage-holiday-daily-${t.id}" class="modal-input small" min="0" step="1">
-                </label>
-            </div>
-        </div>`;
-    });
-
-    modal.innerHTML = `
-        <div class="modal-box large" style="width:380px;">
-            <h3 class="modal-title" style="color:#2e7d32;">💰 給与設定</h3>
-            <p class="modal-desc" style="font-size:12px; color:#777;">土曜・日曜を「休日」として計算します。</p>
-            ${sectionsHtml}
-            <div class="modal-btn-group">
-                <button onclick="closePayrollSettingsModal()" class="modal-btn cancel">キャンセル</button>
-                <button onclick="savePayrollSettingsFromModal()" class="modal-btn primary">設定を保存</button>
-            </div>
-        </div>
-    `;
-    document.body.appendChild(modal);
-}
-
-function openPayrollSettingsModal() {
-    if (typeof playSound === 'function') playSound('click');
-    ensurePayrollSettingsModal();
-
-    const rates = getWageRates();
-    EMPLOYMENT_TYPES.forEach(t => {
-        const config = rates[t.id];
-        const modeEl = document.getElementById(`wage-mode-${t.id}`);
-        if (modeEl) modeEl.value = config.mode || 'hourly';
-        setInputValue(`wage-weekday-hourly-${t.id}`, config.weekdayHourly);
-        setInputValue(`wage-holiday-hourly-${t.id}`, config.holidayHourly);
-        setInputValue(`wage-weekday-daily-${t.id}`, config.weekdayDaily);
-        setInputValue(`wage-holiday-daily-${t.id}`, config.holidayDaily);
-        updateWageModeFieldsVisibility(t.id);
-    });
-
-    document.getElementById('payroll-settings-modal').style.display = 'flex';
-}
-
-// 「計算方法」の選択に応じて、時給欄／日給欄のどちらか一方だけを表示する
-function updateWageModeFieldsVisibility(typeId) {
-    const modeEl = document.getElementById(`wage-mode-${typeId}`);
-    const mode = modeEl ? modeEl.value : 'hourly';
-    const hourlyBlock = document.getElementById(`wage-hourly-fields-${typeId}`);
-    const dailyBlock = document.getElementById(`wage-daily-fields-${typeId}`);
-    if (hourlyBlock) hourlyBlock.style.display = (mode === 'hourly') ? 'grid' : 'none';
-    if (dailyBlock) dailyBlock.style.display = (mode === 'daily') ? 'grid' : 'none';
-}
-
-function setInputValue(id, value) {
-    const el = document.getElementById(id);
-    if (el) el.value = (value === undefined || value === null) ? '' : value;
-}
-
-function closePayrollSettingsModal() {
-    const modal = document.getElementById('payroll-settings-modal');
-    if (modal) modal.style.display = 'none';
-}
-
-function savePayrollSettingsFromModal() {
-    const rates = getWageRates();
-
-    // 選択中の計算方法に応じて必要な欄が空欄でないかを確認する
-    // （使わない方の欄は未入力でもエラーにしない）
-    const missingLabels = [];
-    EMPLOYMENT_TYPES.forEach(t => {
-        const modeEl = document.getElementById(`wage-mode-${t.id}`);
-        const mode = modeEl ? modeEl.value : 'hourly';
-
-        if (mode === 'hourly') {
-            if (!isFilledNumberInput(`wage-weekday-hourly-${t.id}`)) missingLabels.push(`${t.label}：平日 時給`);
-            if (!isFilledNumberInput(`wage-holiday-hourly-${t.id}`)) missingLabels.push(`${t.label}：休日 時給`);
-        } else {
-            if (!isFilledNumberInput(`wage-weekday-daily-${t.id}`)) missingLabels.push(`${t.label}：平日 日給`);
-            if (!isFilledNumberInput(`wage-holiday-daily-${t.id}`)) missingLabels.push(`${t.label}：休日 日給`);
-        }
-    });
-
-    if (missingLabels.length > 0) {
-        if (typeof playSound === 'function') playSound('error');
-        if (typeof showCustomConfirm === 'function') {
-            showCustomConfirm(
-                `入力してください（未入力の項目）：\n${missingLabels.join('\n')}`,
-                'にゅうりょく し て ください',
-                () => {},
-                true
-            );
-        }
-        return;
-    }
-
-    EMPLOYMENT_TYPES.forEach(t => {
-        const modeEl = document.getElementById(`wage-mode-${t.id}`);
-        rates[t.id] = {
-            mode: modeEl ? modeEl.value : 'hourly',
-            weekdayHourly: Number(document.getElementById(`wage-weekday-hourly-${t.id}`).value) || 0,
-            holidayHourly: Number(document.getElementById(`wage-holiday-hourly-${t.id}`).value) || 0,
-            weekdayDaily: Number(document.getElementById(`wage-weekday-daily-${t.id}`).value) || 0,
-            holidayDaily: Number(document.getElementById(`wage-holiday-daily-${t.id}`).value) || 0
-        };
-    });
-
-    saveWageRates(rates);
-    closePayrollSettingsModal();
-
-    if (typeof playSound === 'function') playSound('success');
-    if (typeof showCustomConfirm === 'function') {
-        showCustomConfirm('給与設定を保存しました。', 'きゅうよ せってい を ほぞん し まし た。', () => {}, false);
-    }
-}
-
-// 入力欄が空欄でないか（数値として入力済みか）を確認する
-function isFilledNumberInput(id) {
-    const el = document.getElementById(id);
-    if (!el) return false;
-    return el.value !== '' && el.value !== null && !isNaN(Number(el.value));
-}
-
-/* =========================================================
-   ② 担当者管理画面：担当者ごとの雇用区分を選ぶだけの一覧
-   ========================================================= */
+const CLERK_PAY_FIELDS = [
+    { cls: 'ce-wh', key: 'weekdayHourly' },
+    { cls: 'ce-hh', key: 'holidayHourly' },
+    { cls: 'ce-wd', key: 'weekdayDaily' },
+    { cls: 'ce-hd', key: 'holidayDaily' }
+];
 
 function ensureClerkEmploymentTypeBlock() {
     const container = document.getElementById('clerk-screen');
@@ -483,20 +324,33 @@ function ensureClerkEmploymentTypeBlock() {
     if (!block) {
         block = document.createElement('div');
         block.id = 'clerk-employment-type-block';
-        block.className = 'migration-block';
-        block.style.cssText = 'background:#f1f8e9; border:2px solid #9ccc65; padding:15px; border-radius:6px; margin-top:20px;';
+        block.className = 'migration-block clerk-employment-block';
         block.innerHTML = `
-            <h3 class="migration-title" style="color:#33691e;">💰 雇用区分（給与計算用）</h3>
-            <p style="font-size:12px; color:#555; margin:0 0 10px;">各担当者を「アルバイト・パート・従業員」のどれにするか選んでください。単価そのものは「データ管理」内の給与管理で設定します。</p>
+            <h3 class="migration-title clerk-employment-title">💰 雇用区分・給与設定（給与計算用）</h3>
+            <p class="clerk-employment-desc">各担当者を「アルバイト・パート・従業員」のどれにするか選び、右側で金額を設定してください。金額は雇用区分ごとに共通です（同じ区分の人は同じ金額になります）。土曜・日曜を「休日」として計算します。有給登録の日は「日給」の金額が使われます。</p>
+            <div class="clerk-employment-scroll">
             <table class="data-table">
-                <thead><tr><th>担当者名</th><th>雇用区分</th></tr></thead>
+                <thead><tr>
+                    <th>担当者名</th><th>雇用区分</th><th>計算方法</th>
+                    <th>平日 時給(円/時間)</th><th>休日 時給(円/時間)</th>
+                    <th>平日 日給(円/日)</th><th>休日 日給(円/日)</th>
+                </tr></thead>
                 <tbody id="clerk-employment-type-tbody"></tbody>
             </table>
+            </div>
         `;
         container.appendChild(block);
+        const tbody = block.querySelector('#clerk-employment-type-tbody');
+        tbody.addEventListener('change', onClerkEmploymentTableChange);
     }
 
     renderClerkEmploymentTypeList();
+}
+
+function buildTypeOptions(current) {
+    return EMPLOYMENT_TYPES.map(t =>
+        `<option value="${t.id}" ${t.id === current ? 'selected' : ''}>${escapeHtml(t.label)}</option>`
+    ).join('');
 }
 
 function renderClerkEmploymentTypeList() {
@@ -506,22 +360,83 @@ function renderClerkEmploymentTypeList() {
     const typeMap = getClerkEmploymentTypes();
 
     if (clerkList.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="2" style="text-align:center; color:#999;">担当者が登録されていません</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" class="clerk-employment-empty">担当者が登録されていません</td></tr>';
         return;
     }
 
-    tbody.innerHTML = clerkList.map(c => {
+    tbody.innerHTML = clerkList.map((c, i) => {
         const current = typeMap[c.name] || DEFAULT_EMPLOYMENT_TYPE;
-        const options = EMPLOYMENT_TYPES.map(t =>
-            `<option value="${t.id}" ${t.id === current ? 'selected' : ''}>${escapeHtml(t.label)}</option>`
-        ).join('');
         return `
-            <tr>
+            <tr data-idx="${i}">
                 <td>${escapeHtml(c.name)}</td>
-                <td><select class="modal-input small" style="width:auto;" onchange="setClerkEmploymentType('${escapeHtml(c.name).replace(/'/g, "\\'")}', this.value)">${options}</select></td>
-            </tr>
-        `;
+                <td><select class="modal-input small ce-type">${buildTypeOptions(current)}</select></td>
+                <td><select class="modal-input small ce-mode">
+                    <option value="hourly">時給で計算</option>
+                    <option value="daily">日給（固定）で計算</option>
+                </select></td>
+                <td><input type="number" min="0" step="1" class="modal-input small ce-num ce-wh"></td>
+                <td><input type="number" min="0" step="1" class="modal-input small ce-num ce-hh"></td>
+                <td><input type="number" min="0" step="1" class="modal-input small ce-num ce-wd"></td>
+                <td><input type="number" min="0" step="1" class="modal-input small ce-num ce-hd"></td>
+            </tr>`;
     }).join('');
+
+    tbody.querySelectorAll('tr[data-idx]').forEach(tr => fillClerkRowFromRates(tr));
+}
+
+function getClerkNameOfRow(tr) {
+    const clerkList = (typeof clerks !== 'undefined' && Array.isArray(clerks)) ? clerks : [];
+    const c = clerkList[Number(tr.getAttribute('data-idx'))];
+    return c ? c.name : '';
+}
+
+// その行の雇用区分の金額を、行の入力欄に反映する
+function fillClerkRowFromRates(tr) {
+    const typeSel = tr.querySelector('.ce-type');
+    const typeId = typeSel ? typeSel.value : DEFAULT_EMPLOYMENT_TYPE;
+    const config = getWageRates()[typeId] || getDefaultWageRates()[DEFAULT_EMPLOYMENT_TYPE];
+    const modeSel = tr.querySelector('.ce-mode');
+    if (modeSel) modeSel.value = config.mode || 'hourly';
+    CLERK_PAY_FIELDS.forEach(f => {
+        const el = tr.querySelector('.' + f.cls);
+        if (el && document.activeElement !== el) el.value = (config[f.key] === undefined || config[f.key] === null) ? '' : config[f.key];
+    });
+    const hourly = (config.mode || 'hourly') === 'hourly';
+    ['ce-wh', 'ce-hh'].forEach(c => { const el = tr.querySelector('.' + c); if (el) el.classList.toggle('ce-unused', !hourly); });
+    ['ce-wd', 'ce-hd'].forEach(c => { const el = tr.querySelector('.' + c); if (el) el.classList.toggle('ce-unused', hourly); });
+}
+
+function onClerkEmploymentTableChange(ev) {
+    const el = ev.target;
+    const tr = el.closest('tr[data-idx]');
+    if (!tr) return;
+
+    // 雇用区分を変えた → その人の区分を保存し、その区分の金額を表示し直す
+    if (el.classList.contains('ce-type')) {
+        setClerkEmploymentType(getClerkNameOfRow(tr), el.value);
+        fillClerkRowFromRates(tr);
+        return;
+    }
+
+    // 計算方法・金額を変えた → その人の雇用区分の設定として保存する
+    const typeId = tr.querySelector('.ce-type').value;
+    const rates = getWageRates();
+    const cfg = rates[typeId];
+    if (el.classList.contains('ce-mode')) {
+        cfg.mode = el.value;
+    } else {
+        const f = CLERK_PAY_FIELDS.find(x => el.classList.contains(x.cls));
+        if (!f) return;
+        cfg[f.key] = Math.max(0, Number(el.value) || 0);
+        el.value = cfg[f.key];
+    }
+    saveWageRates(rates);
+    if (typeof playSound === 'function') playSound('click');
+
+    // 同じ雇用区分の他の行にも反映する
+    document.querySelectorAll('#clerk-employment-type-tbody tr[data-idx]').forEach(row => {
+        if (row.querySelector('.ce-type').value === typeId) fillClerkRowFromRates(row);
+    });
 }
 
 function setClerkEmploymentType(clerkName, typeId) {
@@ -530,6 +445,18 @@ function setClerkEmploymentType(clerkName, typeId) {
     saveClerkEmploymentTypes(map);
     if (typeof playSound === 'function') playSound('click');
 }
+
+// 担当者の追加・削除・変更で一覧が描き直されたら、この表も描き直す
+(function observeClerkTbodyForEmploymentTable() {
+    function trySetup() {
+        const tbody = document.getElementById('clerk-tbody');
+        if (!tbody) { setTimeout(trySetup, 300); return; }
+        new MutationObserver(function () {
+            if (document.getElementById('clerk-employment-type-tbody')) renderClerkEmploymentTypeList();
+        }).observe(tbody, { childList: true });
+    }
+    trySetup();
+})();
 
 /* =========================================================
    ③ タイムカード画面：「給与計算」ボタン＋結果モーダル
@@ -831,7 +758,6 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         ensurePayrollCalcButton();
         ensurePaidLeaveButton();
-        ensurePayrollSettingsButtonBlock();
     }
     setTimeout(tryInit, 200);
 });
@@ -845,7 +771,6 @@ document.addEventListener('DOMContentLoaded', () => {
         const original = window.showScreen;
         window.showScreen = function (screenId, ...rest) {
             const result = original.apply(this, [screenId, ...rest]);
-            if (screenId === 'migration-screen') ensurePayrollSettingsButtonBlock();
             if (screenId === 'clerk-screen') ensureClerkEmploymentTypeBlock();
             if (screenId === 'timecard-screen') { ensurePayrollCalcButton(); ensurePaidLeaveButton(); }
             return result;

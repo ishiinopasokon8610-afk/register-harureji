@@ -1602,3 +1602,140 @@ body.refund-mode,
     #customer-fraud-modal .fraud-btn { min-height: 40px; padding: 8px; font-size: 16px; }
     #customer-fraud-modal .fraud-btn-group { padding-top: 6px; }
 }
+
+/* ===== index_min.html のインライン style を移したもの（style.css の末尾に追加してください） ===== */
+.hs-001.hs-001 { position: absolute; top: 8px; left: 8px; z-index: 5; }
+.hs-002.hs-002 { font-size: 13px; line-height: 1.7; color: #b71c1c; }
+.hs-003.hs-003 { font-size: 11px; color: #555; }
+.hs-004.hs-004 { grid-column: span 1; }
+.hs-005.hs-005 { background: linear-gradient(to bottom,#7e57c2,#4527a0); border-color: #311b92; }
+.hs-006.hs-006 { grid-column: span 2; background: linear-gradient(to bottom,#ec407a,#c2185b); border-color: #880e4f; }
+.hs-007.hs-007 { background: linear-gradient(to bottom,#26a69a,#00695c); border-color: #004d40; }
+.hs-008.hs-008 { background: linear-gradient(to bottom,#5c6bc0,#283593); border-color: #1a237e; }
+.hs-009.hs-009 { background: linear-gradient(to bottom,#8e24aa,#4a148c); border-color: #38006b; }
+.hs-010.hs-010 { background: linear-gradient(to bottom,#78909c,#455a64); border-color: #263238; }
+.hs-011.hs-011 { position: fixed; left: 0; top: 0; height: 6px; width: 0%; background: #43a047; z-index: 9999; pointer-events: none; }
+.hs-012.hs-012 { background: #4caf50; }
+.hs-013.hs-013 { background: #ff9800; }
+.hs-014.hs-014 { background: #2196f3; }
+.hs-015.hs-015 { background: #f44336; }
+.hs-016.hs-016 { font-weight: 700; font-size: 16px; margin-top: 5px; min-height: 24px; }
+.hs-017.hs-017 { margin-top: 15px; display: flex; justify-content: space-between; align-items: center; }
+.hs-018.hs-018 { z-index: 2000; }
+.hs-019.hs-019 { padding: 8px; font-size: 16px; border: 1px solid #ccc; border-radius: 4px; min-width: 120px; }
+.hs-020.hs-020 { margin-top: 24px; }
+.hs-021.hs-021 { margin-bottom: 6px; color: #666; }
+.hs-022.hs-022 { margin: 0 0 10px 2px; }
+.hs-023.hs-023 { margin-bottom: 14px; }
+.hs-024.hs-024 { display: flex; gap: 10px; margin-bottom: 16px; }
+.hs-025.hs-025 { display: flex; flex-direction: column; gap: 16px; }
+.hs-026.hs-026 { text-align: center; }
+.hs-027.hs-027 { width: 100%; max-width: 400px; border-radius: 8px; background: #000; }
+.hs-028.hs-028 { margin-top: 8px; }
+.hs-029.hs-029 { margin-top: 10px; }
+.hs-030.hs-030 { width: 100%; }
+.hs-031.hs-031 { display: flex; flex-direction: column; gap: 10px; }
+.hs-032.hs-032 { background: #455a64; }
+.hs-033.hs-033 { margin-top: 14px; }
+.hs-034.hs-034 { background: #f57c00; }
+.hs-035.hs-035 { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; color: #555; margin: 6px 2px; flex-wrap: wrap; }
+.hs-036.hs-036 { color: #fff; background: #d32f2f; font-weight: 700; padding: 2px 8px; border-radius: 10px; }
+.hs-037.hs-037 { background: #e3f2fd; border: 2px solid #90caf9; padding: 15px; border-radius: 6px; margin-bottom: 15px; }
+.hs-038.hs-038 { color: #1565c0; }
+.hs-039.hs-039 { margin-bottom: 10px; }
+.hs-040.hs-040 { background: #f44336; color: #fff; padding: 8px 12px; border: none; border-radius: 4px; font-weight: 700; cursor: pointer; }
+.hs-041.hs-041 { background: #f3e5f5; border: 2px solid #ce93d8; padding: 15px; border-radius: 6px; margin-bottom: 15px; }
+.hs-042.hs-042 { color: #6a1b9a; }
+.hs-043.hs-043 { background: #e8f5e9; border: 2px solid #81c784; padding: 15px; border-radius: 6px; margin-bottom: 15px; }
+.hs-044.hs-044 { color: #2e7d32; }
+.hs-045.hs-045 { background: #0f9d58; color: #fff; padding: 8px 12px; border: none; border-radius: 4px; font-weight: 700; cursor: pointer; margin-right: 8px; }
+.hs-046.hs-046 { background: #0f9d58; color: #fff; padding: 8px 12px; border: none; border-radius: 4px; font-weight: 700; cursor: pointer; }
+.hs-047.hs-047 { margin-top: 10px; font-size: 12px; color: #555; }
+.hs-048.hs-048 { background: #fff3e0; border: 2px solid #ffb74d; padding: 15px; border-radius: 6px; margin-top: 15px; }
+.hs-049.hs-049 { color: #e65100; }
+.hs-050.hs-050 { max-width: 240px; max-height: 160px; border: 1px solid #ccc; border-radius: 4px; margin-bottom: 10px; object-fit: contain; }
+.hs-051.hs-051 { background: #ede7f6; border: 2px solid #9575cd; padding: 15px; border-radius: 6px; margin-top: 15px; }
+.hs-052.hs-052 { color: #4527a0; }
+.hs-053.hs-053 { font-weight: 700; display: flex; align-items: center; gap: 8px; }
+.hs-054.hs-054 { background: #fce4ec; border: 2px solid #f06292; padding: 15px; border-radius: 6px; margin-top: 15px; }
+.hs-055.hs-055 { color: #ad1457; }
+.hs-056.hs-056 { padding: 8px; border-radius: 4px; border: 1px solid #ccc; margin-bottom: 10px; width: 220px; }
+.hs-057.hs-057 { background: #ad1457; color: #fff; padding: 8px 12px; border: none; border-radius: 4px; font-weight: 700; cursor: pointer; }
+.hs-058.hs-058 { background: #fff; padding: 15px; border-radius: 4px; }
+.hs-059.hs-059 { max-height: 80px; width: auto; margin-bottom: 10px; }
+.hs-060.hs-060 { width: 100%; box-sizing: border-box; font-size: 18px; padding: 10px; margin-top: 6px; text-align: center; letter-spacing: 1px; }
+.hs-061.hs-061 { background: #f57c00; color: #fff; }
+.hs-062.hs-062 { max-width: 550px; }
+.hs-063.hs-063 { color: #c62828; }
+.hs-064.hs-064 { max-height: 250px; overflow-y: auto; margin-bottom: 15px; border: 1px solid #ccc; border-radius: 4px; }
+.hs-065.hs-065 { width: 50px; text-align: center; }
+.hs-066.hs-066 { background: #d32f2f; color: #fff; }
+.hs-067.hs-067 { border: 2px solid #d32f2f; }
+.hs-068.hs-068 { font-size: 20px; color: #c62828; }
+.hs-069.hs-069 { background: #d32f2f; }
+.hs-070.hs-070 { display: flex; gap: 20px; flex-wrap: wrap; }
+.hs-071.hs-071 { flex: 1; min-width: 250px; background: #e3f2fd; padding: 20px; border-radius: 8px; border: 1px solid #90caf9; }
+.hs-072.hs-072 { margin-top: 0; color: #1565c0; }
+.hs-073.hs-073 { font-size: 32px; font-weight: 700; color: #0d47a1; margin-bottom: 20px; }
+.hs-074.hs-074 { border: 0; border-top: 1px dashed #90caf9; margin: 15px 0; }
+.hs-075.hs-075 { font-size: 24px; font-weight: 700; color: #00695c; }
+.hs-076.hs-076 { flex: 1; min-width: 300px; background: #fff3e0; padding: 20px; border-radius: 8px; border: 1px solid #ffcc80; }
+.hs-077.hs-077 { margin-top: 0; color: #e65100; }
+.hs-078.hs-078 { font-size: 12px; color: #888; margin: -8px 0 12px 0; }
+.hs-079.hs-079 { margin: 20px 0 5px 0; }
+.hs-080.hs-080 { font-size: 24px; color: #d84315; }
+.hs-081.hs-081 { font-size: 20px; font-weight: 700; background: #fff; padding: 10px; border-radius: 4px; border: 1px solid #ccc; }
+.hs-082.hs-082 { margin-top: 20px; width: 100%; padding: 15px; font-size: 18px; font-weight: 700; background: #d32f2f; color: #fff; border: none; border-radius: 6px; cursor: pointer; }
+.hs-083.hs-083 { font-size: 12px; color: #888; text-align: center; margin-top: 5px; }
+.hs-084.hs-084 { margin-top: 20px; background: #f3e5f5; padding: 20px; border-radius: 8px; border: 1px solid #ce93d8; }
+.hs-085.hs-085 { margin-top: 0; color: #6a1b9a; }
+.hs-086.hs-086 { flex: 1; min-width: 150px; display: flex; justify-content: space-between; }
+.hs-087.hs-087 { font-weight: 700; }
+.hs-088.hs-088 { flex: 1; min-width: 150px; display: flex; justify-content: space-between; color: #00838f; }
+.hs-089.hs-089 { max-width: 500px; }
+.hs-090.hs-090 { color: #c2185b; }
+.hs-091.hs-091 { margin: 15px 0; font-size: 20px; font-weight: 700; text-align: right; }
+.hs-092.hs-092 { background: #c2185b; color: #fff; }
+.hs-093.hs-093 { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0,0,0,.9); z-index: 99999; flex-direction: column; justify-content: center; align-items: center; color: #fff; }
+.hs-094.hs-094 { font-size: 52px; font-weight: 700; margin-bottom: 20px; text-shadow: 0 4px 10px rgba(0,0,0,.6); text-align: center; }
+.hs-095.hs-095 { font-size: 20px; color: #bbb; text-align: center; }
+.hs-096.hs-096 { position: absolute; bottom: 30px; right: 30px; padding: 15px 30px; font-size: 18px; font-weight: 700; background: #e91e63; color: #fff; border: none; border-radius: 8px; cursor: pointer; box-shadow: 0 4px 12px rgba(0,0,0,.4); }
+
+/* ===== 担当者管理：雇用区分・給与設定の表 ===== */
+.clerk-employment-block.clerk-employment-block { background: #f1f8e9; border: 2px solid #9ccc65; padding: 15px; border-radius: 6px; margin-top: 20px; }
+.clerk-employment-title.clerk-employment-title { color: #33691e; }
+.clerk-employment-desc { font-size: 12px; color: #555; margin: 0 0 10px; }
+.clerk-employment-scroll { overflow-x: auto; }
+.clerk-employment-empty { text-align: center; color: #999; }
+.clerk-employment-block select.modal-input { width: auto; min-width: 90px; }
+.clerk-employment-block input.ce-num { width: 110px; }
+.clerk-employment-block input.ce-unused { opacity: 0.45; }
+
+/* ===== 認証入力欄の伏せ字（パスワードマネージャーを起動させないため type=text のまま表示だけ●にする） ===== */
+.auth-masked { -webkit-text-security: disc; text-security: disc; }
+
+/* ===== デベロッパーモード（バージョン表記を16回タップ） ===== */
+#app-version-badge.dev-mode-hit { pointer-events: auto; cursor: default; user-select: none; -webkit-user-select: none; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+#app-version-badge.dev-mode-hit::before { content: ""; position: absolute; inset: -10px; }
+.dev-mode-overlay.dev-mode-overlay { z-index: 2147483200; }
+.dev-mode-table { width: 100%; border-collapse: collapse; margin: 10px 0 14px; font-size: 14px; text-align: left; }
+.dev-mode-table th { width: 34%; padding: 8px 6px; vertical-align: top; color: #555; font-weight: bold; border-bottom: 1px solid #ddd; white-space: nowrap; }
+.dev-mode-table td { padding: 8px 6px; word-break: break-all; border-bottom: 1px solid #ddd; }
+
+/* ===== デベロッパーモード：端末名・デバイス一覧・効果音テスト ===== */
+.dev-mode-box.dev-mode-box { max-height: 88vh; overflow-y: auto; text-align: left; }
+.dev-mode-section-title { margin: 14px 0 6px; font-size: 14px; font-weight: bold; color: #1565c0; border-left: 4px solid #1565c0; padding-left: 8px; }
+.dev-mode-note { font-size: 11px; color: #777; margin: 4px 0 6px; line-height: 1.4; }
+.dev-mode-name-row { display: flex; gap: 6px; align-items: center; }
+.dev-mode-name-input { flex: 1; min-width: 0; }
+.dev-mode-small-btn.dev-mode-small-btn { width: auto; min-width: 70px; padding: 8px 12px; font-size: 13px; flex: 0 0 auto; }
+.dev-mode-devices { display: flex; flex-direction: column; gap: 6px; }
+.dev-mode-device { border: 1px solid #ddd; border-radius: 6px; padding: 8px 10px; background: #fafafa; }
+.dev-mode-device.is-login { border-color: #66bb6a; background: #f1f8e9; }
+.dev-mode-device-name { font-size: 14px; font-weight: bold; }
+.dev-mode-device-state { margin-left: 8px; font-size: 12px; font-weight: normal; color: #2e7d32; }
+.dev-mode-device:not(.is-login) .dev-mode-device-state { color: #888; }
+.dev-mode-device-sub { font-size: 11px; color: #666; margin-top: 2px; word-break: break-all; }
+.dev-mode-sound-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+.dev-mode-sound-btn.dev-mode-sound-btn { width: auto; margin: 0; padding: 10px 6px; font-size: 13px; }
+.dev-mode-sound-btn:disabled { opacity: 0.4; }

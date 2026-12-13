@@ -97,6 +97,30 @@ function calcTimecardSalary(minutes, clerkName) {
     return Math.round((minutes / 60) * wage);
 }
 
+// 【変更】給料は、担当者管理の「雇用区分・給与設定」（wage-payroll-system.js）の金額で計算する
+// （平日／休日・時給／日給を区別する）。読み込まれていない場合だけ、従来の時給計算にする。
+function calcTimecardSalaryForRec(rec, minutes) {
+    if (typeof calcPayForRecord === 'function' && typeof getWageRates === 'function') {
+        if (minutes === null || minutes === undefined) return null;
+        return calcPayForRecord(rec, getWageRates());
+    }
+    return calcTimecardSalary(minutes, rec.clerkName);
+}
+
+// 「時給」列に出す文字（日給計算の区分は「日給 ¥〇〇」）
+function describeTimecardWage(rec) {
+    if (typeof getWageRates === 'function' && typeof getEmploymentTypeForClerk === 'function') {
+        const cfg = getWageRates()[getEmploymentTypeForClerk(rec.clerkName)];
+        if (cfg) {
+            const holiday = (typeof isHolidayDateForPayroll === 'function') && isHolidayDateForPayroll(rec.date);
+            if (cfg.mode === 'daily') return `日給 ¥${(Number(holiday ? cfg.holidayDaily : cfg.weekdayDaily) || 0).toLocaleString()}`;
+            return `¥${(Number(holiday ? cfg.holidayHourly : cfg.weekdayHourly) || 0).toLocaleString()}`;
+        }
+    }
+    const w = getClerkWageSafe(rec.clerkName);
+    return w ? `¥${w.toLocaleString()}` : '';
+}
+
 function exportTimecardXlsx() {
     if (typeof playSound === 'function') playSound('click');
 
@@ -138,7 +162,7 @@ function exportTimecardXlsx() {
 
     const rows = sorted.map(rec => {
         const minutes = calcTimecardWorkedMinutes(rec);
-        const salary = calcTimecardSalary(minutes, rec.clerkName);
+        const salary = calcTimecardSalaryForRec(rec, minutes);
         if (minutes !== null) grandTotalMinutes += minutes;
         if (salary !== null) { grandTotalSalary += salary; hasAnySalary = true; }
 
@@ -150,7 +174,7 @@ function exportTimecardXlsx() {
             '休憩終了': rec.breakEnd || '',
             '退勤': rec.clockOut || '',
             '実働時間': formatMinutesAsWorkedLabel(minutes),
-            '時給': getClerkWageSafe(rec.clerkName) ? `¥${getClerkWageSafe(rec.clerkName).toLocaleString()}` : '',
+            '時給': describeTimecardWage(rec),
             '給料': salary !== null ? `¥${salary.toLocaleString()}` : ''
         };
     });
