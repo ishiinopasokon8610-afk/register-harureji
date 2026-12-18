@@ -9,7 +9,6 @@
 // を表示する。あわせて
 //   ・この端末の名前の設定（「レジ用スマホ」など。ブラウザは端末本来の名前を教えてくれないため、自分でつける）
 //   ・いまアプリを開いている他の端末の一覧（端末の名前・種類・ブラウザ・ログイン中の担当者）
-//   ・通知のテスト（ふつう／緊急の通知を、この端末や他の端末に出してみる。通知の状態も表示）
 //   ・効果音のテスト（鳴らしたい音のボタンを押すと、その音が鳴る）
 //   ・環境の詳細（ページのアドレス・ネット接続・画面サイズ・CPU/メモリ・バッテリー・保存容量・
 //     アプリとして起動しているか・Service Worker など）
@@ -237,8 +236,8 @@
             var me = myInfo();
             try { c.publish(PRESENCE_EVENT, { type: 'pong', replyTo: d.pingId, id: me.id, name: me.name, kind: me.kind, browser: me.browser, login: me.login }); } catch (e) { /* 無視 */ }
         } else if (d.type === 'pong') {
-            if (d.replyTo && d.replyTo === currentPingId) {
-                d.seenAt = Date.now();
+            if (d.replyTo && recentPingIds.indexOf(d.replyTo) >= 0) {
+                d._seen = Date.now();
                 foundDevices[d.id] = d;
                 if (onDevicesChanged) onDevicesChanged();
             }
@@ -259,27 +258,16 @@
                 if (onSyncChanged) onSyncChanged();
             });
         } catch (e) { /* 無視 */ }
-        // 他の端末の「通知のテスト」から届いたテスト通知を、この端末で出す
-        try {
-            c.subscribe('dev-notify-test', function (m) {
-                var d = (m && m.data) || {};
-                if ((m && m.own) || d.from === getDeviceId()) return;
-                if (Date.now() - subscribedAt < 4000) return;           // 開いた直後に再生される古い合図は無視
-                if (Math.abs(Date.now() - (d.at || 0)) > 60000) return; // 古い合図は無視
-                fireTestNotice(!!d.urgent, d.name || '');
-            });
-        } catch (e) { /* 無視 */ }
     }
     var diagPings = [];
     var onSyncChanged = null;
     setupPresence();
 
-    function sendPing(keep) {
-        // keep=true は自動の呼びかけ直し（一覧を消さず、ちらつかせない）
-        if (!keep) {
-            foundDevices = {};
-            currentPingId = 'p' + Math.random().toString(36).slice(2, 9);
-        }
+    var recentPingIds = [];
+    function sendPing() {
+        currentPingId = 'p' + Math.random().toString(36).slice(2, 9);
+        recentPingIds.push(currentPingId);
+        if (recentPingIds.length > 4) recentPingIds.shift();
         var c = channelOrNull();
         if (!c) return false;
         try { c.publish(PRESENCE_EVENT, { type: 'ping', from: getDeviceId(), pingId: currentPingId, at: Date.now() }); } catch (e) { return false; }
@@ -289,7 +277,10 @@
     function renderDevices(listEl, statusEl, canAsk, waiting) {
         listEl.textContent = '';
         var all = [Object.assign({ self: true }, myInfo())];
-        Object.keys(foundDevices).forEach(function (k) { all.push(foundDevices[k]); });
+        Object.keys(foundDevices).forEach(function (k) {
+            if (Date.now() - (foundDevices[k]._seen || 0) > 25000) { delete foundDevices[k]; return; }   // 25秒返事が無い端末は一覧から外す
+            all.push(foundDevices[k]);
+        });
         all.sort(function (a, b) { return (b.login ? 1 : 0) - (a.login ? 1 : 0); });
         all.forEach(function (d) {
             var row = document.createElement('div');
@@ -309,26 +300,6 @@
         });
         statusEl.textContent = !canAsk ? '※データ用コードが未設定のため、他の端末は調べられません。'
             : (waiting ? '他の端末の返事を待っています…' : (all.length === 1 ? '他に応答した端末はありません（アプリを開いている端末だけが表示されます）。' : ''));
-    }
-
-    /* ---------- 通知のテスト ---------- */
-    function fireTestNotice(urgent, from) {
-        var title = (urgent ? '🚨 緊急のテスト通知' : '🔔 テスト通知') + (from ? '（' + from + 'から）' : '');
-        var body = 'デベロッパーモードからのテスト通知です。' + (urgent ? '緊急用のアイコンで出ています。' : '');
-        if (urgent && typeof window.fireUrgentNotification === 'function') window.fireUrgentNotification(title, body);
-        else if (typeof window.fireDesktopNotification === 'function') window.fireDesktopNotification(title, body);
-    }
-    function notifState() {
-        var on = false;
-        try { on = typeof window.isDesktopNotificationEnabled === 'function' && !!window.isDesktopNotificationEnabled(); } catch (e) { /* 無視 */ }
-        var perm = (typeof Notification !== 'undefined') ? Notification.permission : 'unsupported';
-        var permText = { granted: '許可済み', denied: '拒否されています（ブラウザの設定から許可が必要）', 'default': 'まだ許可を聞いていません', unsupported: 'この端末・ブラウザは非対応' }[perm] || String(perm);
-        var pushOn = false;
-        try { pushOn = localStorage.getItem('pos_sync_push_receiver') === 'true'; } catch (e) { /* 無視 */ }
-        var pushOk = ('serviceWorker' in navigator) && ('PushManager' in window) && typeof Notification !== 'undefined';
-        var pushText = pushOn ? 'ON' : 'OFF';
-        if (!pushOk) pushText += '（この端末・ブラウザはスマホ通知に非対応）';
-        return { on: on, perm: permText, push: pushText };
     }
 
     /* ---------- 効果音のテスト ---------- */
@@ -476,28 +447,6 @@
     }
 
     var syncTimer = null;
-    var liveTimer = null;
-    var unwatch = [];   // 開いている間だけの「変化の知らせ」の登録を解除する処理
-
-    function watch(target, type, handler) {
-        if (!target || !target.addEventListener) return;
-        target.addEventListener(type, handler);
-        unwatch.push(function () { target.removeEventListener(type, handler); });
-    }
-
-    // 変化があった時に、画面の真ん中に大きく「バッ」と出す
-    function popChange(text) {
-        var old = document.getElementById('dev-mode-pop');
-        if (old) old.remove();
-        var p = document.createElement('div');
-        p.id = 'dev-mode-pop';
-        p.textContent = text;
-        p.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2147483000;' +
-            'background:#1a237e;color:#fff;font-size:clamp(22px,6vw,36px);font-weight:bold;text-align:center;' +
-            'padding:24px 28px;border-radius:18px;box-shadow:0 8px 32px rgba(0,0,0,.45);width:max-content;max-width:86vw;pointer-events:none';
-        document.body.appendChild(p);
-        setTimeout(function () { p.remove(); }, 1800);
-    }
 
     /* ---------- 画面 ---------- */
     function closeDeveloperMode() {
@@ -505,9 +454,6 @@
         onLogChanged = null;
         onSyncChanged = null;
         if (syncTimer) { clearInterval(syncTimer); syncTimer = null; }
-        if (liveTimer) { clearInterval(liveTimer); liveTimer = null; }
-        unwatch.forEach(function (f) { f(); });
-        unwatch = [];
         var o = document.getElementById(OVERLAY_ID);
         if (o) o.remove();
     }
@@ -569,7 +515,7 @@
         overlay.className = 'modal-overlay dev-mode-overlay';
 
         var box = document.createElement('div');
-        box.className = 'modal-box slide-up-modal medium dev-mode-box';
+        box.className = 'modal-box medium dev-mode-box';   // 開く時のスライド演出は付けない（すぐに全部出す）
 
         var title = document.createElement('h3');
         title.className = 'modal-title navy';
@@ -630,6 +576,7 @@
         var canAsk = !!channelOrNull();
         var searchTimer = null;
         function search() {
+            foundDevices = {};
             canAsk = !!channelOrNull();
             if (canAsk) canAsk = sendPing();
             renderDevices(devList, devStatus, canAsk, canAsk);
@@ -646,16 +593,23 @@
         search();
 
         /* --- 環境の詳細 --- */
-        var envBody = addSection(box, '環境の詳細', false);
+        var envBody = addSection(box, '環境の詳細', true);
         var envTable = document.createElement('table');
         envTable.className = 'dev-mode-table';
         var envCells = {};
         envRows().forEach(function (r) { envCells[r[0]] = addRow(envTable, r[0], r[1]); });
         envBody.appendChild(envTable);
         fillAsyncEnv(envCells);
+        var ASYNC_ENV = { 'Service Worker': 1, '保存容量': 1, 'バッテリー': 1 };
+        function refreshEnv() {
+            envRows().forEach(function (r) {
+                if (ASYNC_ENV[r[0]] || !envCells[r[0]]) return;
+                if (envCells[r[0]].textContent !== r[1]) envCells[r[0]].textContent = r[1];
+            });
+        }
 
         /* --- 同期の状態（通信速度など） --- */
-        var syncBody = addSection(box, '同期の状態（通信速度など）', false);
+        var syncBody = addSection(box, '同期の状態（通信速度など）', true);
         var syncTable = document.createElement('table');
         syncTable.className = 'dev-mode-table';
         syncBody.appendChild(syncTable);
@@ -684,7 +638,7 @@
         }
         renderSync();
         onSyncChanged = renderSync;
-        syncTimer = setInterval(renderSync, 2000);
+        // （まとめて更新するタイマーは、画面を組み立てたあとで開始する）
         var syncBtns = document.createElement('div');
         syncBtns.className = 'dev-mode-btn-row';
         syncBtns.appendChild(makeBtn('📡 通信テスト', 'cancel dev-mode-small-btn', function () {
@@ -705,7 +659,7 @@
         syncBody.appendChild(syncNote);
 
         /* --- エラーログ --- */
-        var logBody = addSection(box, 'エラーログ', false);
+        var logBody = addSection(box, 'エラーログ', true);
         var logBox = document.createElement('div');
         logBox.className = 'dev-mode-log';
         logBody.appendChild(logBox);
@@ -737,9 +691,10 @@
         logBody.appendChild(logBtns);
 
         /* --- 保存データ --- */
-        var stBody = addSection(box, '保存データ（localStorage）', false);
+        var stBody = addSection(box, '保存データ（localStorage）', true);
         var stTable = document.createElement('table');
         stTable.className = 'dev-mode-table';
+        stBody.appendChild(stTable);
         function renderStorage() {
             var st = storageSummary();
             stTable.textContent = '';
@@ -748,72 +703,13 @@
             st.top.forEach(function (it, n) { addRow(stTable, (n === 0 ? '大きい順: ' : '') + it.key, fmtBytes(it.size)); });
         }
         renderStorage();
-        stBody.appendChild(stTable);
         var stNote = document.createElement('div');
         stNote.className = 'dev-mode-note';
         stNote.textContent = '※見るだけです。ここからデータを消したり書き換えたりはしません。';
         stBody.appendChild(stNote);
 
-        /* --- 通知のテスト --- */
-        var ntBody = addSection(box, '通知のテスト（スマホ・パソコン）', false);
-        var ntTable = document.createElement('table');
-        ntTable.className = 'dev-mode-table';
-        ntBody.appendChild(ntTable);
-        function renderNotifState() {
-            ntTable.textContent = '';
-            var s = notifState();
-            addRow(ntTable, '通知（この端末）', s.on ? 'ON' : 'OFF（OFFのときは何も出ません。ホームの通知ボタンでONにしてください）');
-            addRow(ntTable, 'OSの通知の許可', s.perm);
-            addRow(ntTable, 'スマホ通知（プッシュ）', s.push);
-        }
-        renderNotifState();
-        var ntGrid = document.createElement('div');
-        ntGrid.className = 'dev-mode-sound-grid';
-        var ntStatus = document.createElement('div');
-        ntStatus.className = 'dev-mode-note';
-        function afterNotifTest() { setTimeout(renderNotifState, 500); }
-        function delayedTest(btn, urgent) {
-            var label = btn.textContent;
-            btn.disabled = true;
-            btn.textContent = '5秒後に出します…';
-            setTimeout(function () {
-                fireTestNotice(urgent, '');
-                btn.disabled = false;
-                btn.textContent = label;
-                afterNotifTest();
-            }, 5000);
-        }
-        function sendToOthers(urgent) {
-            var c = channelOrNull();
-            if (!c) { ntStatus.textContent = '※データ用コードが未設定のため、他の端末には送れません。'; return; }
-            try {
-                c.publish('dev-notify-test', { from: getDeviceId(), name: myInfo().name, urgent: !!urgent, at: Date.now() });
-                ntStatus.textContent = '他の端末に送りました（アプリを開いている端末にだけ届きます）。';
-            } catch (e) { ntStatus.textContent = '送れませんでした。'; console.warn('[dev-mode] テスト通知の送信に失敗:', e); }
-        }
-        var ntButtons = [
-            ['🔔 ふつうの通知を出す', function () { fireTestNotice(false, ''); afterNotifTest(); }],
-            ['🚨 緊急の通知を出す', function () { fireTestNotice(true, ''); afterNotifTest(); }],
-            ['⏱ 5秒後にふつうの通知', function (b) { delayedTest(b, false); }],
-            ['⏱ 5秒後に緊急の通知', function (b) { delayedTest(b, true); }],
-            ['📲 他の端末にふつうの通知を送る', function () { sendToOthers(false); }],
-            ['📲 他の端末に緊急の通知を送る', function () { sendToOthers(true); }]
-        ];
-        ntButtons.forEach(function (nb) {
-            var b = makeBtn(nb[0], 'cancel dev-mode-sound-btn', function () {
-                try { nb[1](b); } catch (e) { console.warn('[dev-mode] 通知のテストに失敗:', e); }
-            });
-            ntGrid.appendChild(b);
-        });
-        ntBody.appendChild(ntGrid);
-        ntBody.appendChild(ntStatus);
-        var ntNote = document.createElement('div');
-        ntNote.className = 'dev-mode-note';
-        ntNote.textContent = '※画面を見ている間は、画面の上にお知らせが出ます（緊急は、パソコンでは同時にOSの通知も出ます）。画面を見ていない間のOS通知を試すときは、「5秒後に出す」を押してから、別のタブやアプリに切り替えてください（スマホの画面ロック中は、5秒後の通知が出ないことがあります）。スマホ通知がONの端末は、画面を見ていない間はプッシュ通知の担当なので、ここではOS通知は出ません。「他の端末に送る」は、アプリを開いている他の端末に、通知を出させるテストです。アプリを閉じている端末に届くスマホ通知（プッシュ）そのものの送信テストは、まだありません。';
-        ntBody.appendChild(ntNote);
-
         /* --- 効果音のテスト --- */
-        var sndBody = addSection(box, '効果音のテスト', false);
+        var sndBody = addSection(box, '効果音のテスト', true);
         var sndGrid = document.createElement('div');
         sndGrid.className = 'dev-mode-sound-grid';
         soundTests().forEach(function (t) {
@@ -830,7 +726,7 @@
         sndBody.appendChild(sndNote);
 
         /* --- ツール --- */
-        var toolBody = addSection(box, 'ツール', false);
+        var toolBody = addSection(box, 'ツール', true);
         var toolGrid = document.createElement('div');
         toolGrid.className = 'dev-mode-sound-grid';
         toolGrid.appendChild(makeBtn('🔄 再読み込み', 'cancel dev-mode-sound-btn', function () { location.reload(); }));
@@ -851,6 +747,19 @@
         toolNote.className = 'dev-mode-note';
         toolNote.textContent = '※キャッシュ（古いファイルの控え）とService Workerだけを消します。商品・履歴・設定などの保存データは消えません。「古い画面のまま直らない」時に使います。';
         toolBody.appendChild(toolNote);
+
+        /* --- 中身を自動で更新する（開いている間、1秒ごと） --- */
+        var tickN = 0;
+        function tick() {
+            tickN++;
+            refreshEnv();
+            renderSync();
+            renderDevices(devList, devStatus, canAsk, false);
+            if (tickN % 3 === 0) renderStorage();
+            if (tickN % 10 === 0) fillAsyncEnv(envCells);
+            if (tickN % 8 === 0 && canAsk) sendPing();   // 他の端末を8秒ごとに確認し直す
+        }
+        syncTimer = setInterval(tick, 1000);
 
         /* --- 下のボタン --- */
         var group = document.createElement('div');
@@ -875,51 +784,6 @@
         // 枠の外をタップしても閉じない（連打の続きで、うっかり閉じてしまわないように）。閉じるのは「閉じる」ボタンだけ。
         document.body.appendChild(overlay);
         overlay.style.display = 'flex';
-
-        /* --- 変化した瞬間に書き換える --- */
-        function refreshEnv() {
-            envRows().forEach(function (r) {
-                if (r[1] !== '調べています…' && envCells[r[0]]) envCells[r[0]].textContent = r[1];
-            });
-        }
-        function onNetwork(text) {
-            refreshEnv();
-            if (text) popChange(text);
-            fetchIp().then(function (ip) { ipCell.textContent = ip || '取得できませんでした（通信できない状態かもしれません）'; });
-        }
-        watch(window, 'online', function () { onNetwork('📶 ネットにつながりました'); });
-        watch(window, 'offline', function () { onNetwork('📵 オフラインになりました'); });
-        watch(navigator.connection, 'change', function () { onNetwork(''); });
-        watch(window, 'resize', refreshEnv);
-        if (navigator.getBattery) {
-            navigator.getBattery().then(function (b) {
-                if (!overlay.isConnected) return;   // 調べている間に閉じられた
-                function show() { fillAsyncEnv(envCells); }
-                watch(b, 'chargingchange', function () {
-                    show();
-                    popChange(b.charging ? '🔌 充電を始めました' : '🔋 充電器が抜かれました');
-                });
-                watch(b, 'levelchange', show);
-            }).catch(function () { /* 無視 */ });
-        }
-
-        /* --- 開いている間は、中身を自動で書き換える（知らせが来ない項目の分） --- */
-        var tick = 0;
-        liveTimer = setInterval(function () {
-            tick++;
-            // 環境の詳細（「調べています…」の項目は fillAsyncEnv が入れ直す）
-            refreshEnv();
-            fillAsyncEnv(envCells);
-            renderStorage();
-            // 他の端末：5秒ごとに呼びかけ直し、12秒返事がない端末は一覧から外す
-            if (tick % 5 === 0 && channelOrNull()) { canAsk = true; sendPing(true); }
-            Object.keys(foundDevices).forEach(function (k) {
-                if (Date.now() - foundDevices[k].seenAt > 12000) delete foundDevices[k];
-            });
-            if (tick > 5) renderDevices(devList, devStatus, canAsk, false);
-            // IPアドレスは外部サービスに聞くので、30秒ごと
-            if (tick % 30 === 0) fetchIp().then(function (ip) { if (ip) ipCell.textContent = ip; });
-        }, 1000);
     }
 
     window.openDeveloperMode = openDeveloperMode;

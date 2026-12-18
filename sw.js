@@ -133,8 +133,10 @@
 // ・変更: 全画面ガードを復活（#touch-panel とお席案内の間だけ、解除しても全画面へ戻す。他の画面では何もしない）。v49。
 // ・変更: 領収書発行では「再発行」の枠を出さない。宛名が空欄の時は、書き込めるように線を引く。v50。
 // ・変更: 領収書の発行元を「haruレジ」に変更。v51。
-const CACHE_VERSION = 'v138';
-// v138: 通知音のファイル名を修正（mobile-notification-fix-system.js。実際のファイル名は半角スペース入り）
+// v135: オフライン対応。HTML・JS・CSS・画像・外部ライブラリ(CDN)を端末にキャッシュし、ネットが無くても起動してレジを使えるようにした
+//       （ネットが無い時にChromeの「恐竜ゲーム」画面が出ないように、画面を開く要求には、保存済みの画面を必ず返す）
+// v136: 店長認証をFirebase方式（firebase-manager-auth.js）に戻した。オフライン中は店長認証できない（manager-auth-local-system.js）
+const CACHE_VERSION = 'v137';
 // v112: 券売機のスマホ縦で商品一覧がスクロールできない不具合を修正／タッチパネルは元の暗証番号に戻す（店員認証はセルフレジのみ）
 // v111: JSファイルを js/ フォルダへ整理（index_min.html の <script src> を js/〜 に変更。sw.js は直下のまま）
 // v110: セルフレジ・タッチパネルのロック解除を店員認証（担当者バーコード）に変更（staff-auth-system.js 新規）
@@ -243,11 +245,17 @@ const CACHE_VERSION = 'v138';
 // v53: 商品名検索欄でキーボード表示を許可（keyboarddown.js）
 // v52: 自動化バーコードの同期修正（sync-system.js / discount-system.js）
 const CACHE_NAME = `register-cache-${CACHE_VERSION}`;
-const ASSETS = [
+
+// 最初に必ず保存しておくページ・ファイル
+const PRECACHE_PAGES = [
   './',
   './index.html',
-  './manifest.json'
+  './index_min.html',
+  './manifest.json',
+  './style.css'
 ];
+// 画面（HTML）の中から探して、一緒に保存するもの
+const PRECACHE_HTML_SOURCES = ['./index.html', './index_min.html'];
 
 // ブラウザ標準のHTTPキャッシュ（GitHub Pagesは最大10分）を使わず、必ず
 // サーバーから最新を取得するためのリクエストを作る（プリキャッシュ用）
@@ -262,58 +270,69 @@ function isAppShellRequest(request) {
   return url.pathname.endsWith('/') || url.pathname.endsWith('/index.html');
 }
 
-// インストール時にファイルをキャッシュする
+// 同じ場所（オリジン）のファイルか
+function isSameOrigin(urlStr) {
+  try { return new URL(urlStr, self.location.href).origin === self.location.origin; } catch (e) { return false; }
+}
+
+// HTMLの中から、JS・CSS・画像・アイコンのアドレスを集める（外部CDNも含む）
+function collectResourceUrls(html, baseUrl) {
+  const urls = new Set();
+  const add = (u) => {
+    if (!u || u.startsWith('data:') || u.startsWith('blob:') || u.startsWith('javascript:') || u.startsWith('#')) return;
+    try { urls.add(new URL(u, baseUrl).href); } catch (e) { /* 無視 */ }
+  };
+  for (const m of html.matchAll(/<script[^>]+src=["']([^"']+)["']/gi)) add(m[1]);
+  for (const m of html.matchAll(/<link[^>]+href=["']([^"']+)["'][^>]*>/gi)) {
+    const tag = m[0];
+    if (/rel=["'](?:stylesheet|icon|apple-touch-icon|shortcut icon|manifest)/i.test(tag)) add(m[1]);
+  }
+  for (const m of html.matchAll(/<img[^>]+src=["']([^"']+)["']/gi)) add(m[1]);
+  return [...urls];
+}
+
+// 1つのファイルを保存する。同じ場所のファイルは通常どおり、外部のものは no-cors で取得して保存する
+async function precacheOne(cache, url) {
+  try {
+    if (isSameOrigin(url)) {
+      await cache.add(freshRequest(url));
+    } else {
+      const res = await fetch(new Request(url, { mode: 'no-cors' }));
+      await cache.put(url, res);
+    }
+  } catch (err) {
+    console.warn(`[sw] プリキャッシュに失敗しました（このファイルだけスキップ）: ${url}`, err);
+  }
+}
+
 self.addEventListener('install', (e) => {
   e.waitUntil(
     (async () => {
       const cache = await caches.open(CACHE_NAME);
-      await cache.addAll(ASSETS.map(freshRequest));
 
-      // 【今回追加：追加機能スクリプトのプリキャッシュ】
-      // これまで ASSETS には index.html／manifest.json しか入っておらず、
-      // register.js・ui.js・各種 ○○-system.js 等（80個近く）は一切
-      // キャッシュされていなかった。そのため「オフラインでも今まで通り
-      // アプリを開けるという両立ができる」と書いていたが、実際には
-      // オフライン時に開けるのは index.html の殻だけで、中身のスクリプトが
-      // 1つも読み込めず、実質的に機能しない状態だった。
-      //
-      // 対応：index.html を取得して <script src="..."> を動的に読み取り、
-      // 同一オリジンのものを全てこのキャッシュにも追加する。ファイルを
-      // 1件ずつ手で列挙する方式にしなかったのは、extra-settings-ably-sync.js
-      // 等と同じ理由（新しいスクリプトを追加するたびにこのsw.jsを更新し
-      // 忘れる、という抜け漏れを防ぐため）。
-      // 1件のプリキャッシュが失敗しても（一時的な通信不良など）install
-      // 全体は失敗させず、その1件だけ諦めて続行する。
-      try {
-        const htmlRes = await fetch('./index.html', { cache: 'no-store' });
-        const html = await htmlRes.text();
-        const scriptSrcs = [...html.matchAll(/<script[^>]+src=["']([^"']+)["']/gi)]
-          .map((m) => m[1])
-          .filter((src) => !/^https?:\/\//i.test(src)); // 外部CDN等（同一オリジン以外）は対象外
+      await Promise.all(PRECACHE_PAGES.map((p) => precacheOne(cache, p)));
 
-        await Promise.all(
-          scriptSrcs.map((src) =>
-            cache.add(freshRequest(src)).catch((err) => {
-              console.warn(`[sw] プリキャッシュに失敗しました（このファイルだけスキップ）: ${src}`, err);
-            })
-          )
-        );
-      } catch (err) {
-        // index.html自体の取得に失敗した場合（インストール時点で既に
-        // オフライン等）。ASSETS分（殻）は既にキャッシュできているので、
-        // ここは諦めて続行する。
-        console.warn('[sw] スクリプト一覧の動的プリキャッシュに失敗しました:', err);
+      const resourceUrls = new Set();
+      for (const src of PRECACHE_HTML_SOURCES) {
+        try {
+          const htmlRes = await fetch(src, { cache: 'no-store' });
+          if (!htmlRes.ok) continue;
+          const html = await htmlRes.text();
+          collectResourceUrls(html, new URL(src, self.location.href).href).forEach((u) => resourceUrls.add(u));
+        } catch (err) {
+          console.warn(`[sw] ${src} の読み込みに失敗しました:`, err);
+        }
+      }
+      // 少しずつ並列で保存する（一度に大量に取りに行って失敗しないように）
+      const list = [...resourceUrls];
+      for (let i = 0; i < list.length; i += 12) {
+        await Promise.all(list.slice(i, i + 12).map((u) => precacheOne(cache, u)));
       }
     })()
   );
-  // 【今回追加】新しいService Workerを、古いものの終了を待たずすぐに
-  // 有効化する。update-notification-system.js側の「リロード」操作と
-  // 組み合わせることで、通知を見た利用者がリロードした瞬間に確実に
-  // 新しいService Workerへ切り替わるようにするため。
   self.skipWaiting();
 });
 
-// 【今回追加】起動時に、今のバージョン以外の古いキャッシュを削除する
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys().then((keys) => {
@@ -324,41 +343,87 @@ self.addEventListener('activate', (e) => {
   );
 });
 
+// 画面（HTML）を開く要求：ネットが使えれば最新を取り、ネットが無い／遅すぎる時は保存済みの画面を返す
+async function handleShellRequest(e, req) {
+  const cache = await caches.open(CACHE_NAME);
+  try {
+    const networkRes = await Promise.race([
+      fetch(req, { cache: 'no-cache' }),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 5000))
+    ]);
+    if (networkRes && networkRes.ok) {
+      const clone = networkRes.clone();
+      e.waitUntil(cache.put(req, clone));
+    }
+    return networkRes;
+  } catch (err) {
+    const cached =
+      (await cache.match(req, { ignoreSearch: true })) ||
+      (await cache.match('./index_min.html')) ||
+      (await cache.match('./index.html')) ||
+      (await cache.match('./'));
+    if (cached) return cached;
+    return new Response(
+      '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>オフライン</title>' +
+      '<body style="font-family:sans-serif;text-align:center;padding:40px"><h2>📴 オフラインです</h2>' +
+      '<p>この端末には、まだ画面のデータが保存されていません。一度、ネットにつないで開いてください。</p></body>',
+      { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
+    );
+  }
+}
+
 self.addEventListener('fetch', (e) => {
   const req = e.request;
 
-  // GET以外（POST等）はService Workerを介さず、そのままネットワークへ
   if (req.method !== 'GET') return;
 
   if (isAppShellRequest(req)) {
-    // ① アプリの殻：ネットワーク優先。取得できたらキャッシュも更新する。
-    e.respondWith(
-      // cache:'no-cache' ＝ HTTPキャッシュにコピーがあっても、必ずサーバーに
-      // 「更新されていないか」を確認してから使う（max-age=600の間の古い殻を防ぐ）
-      fetch(req, { cache: 'no-cache' }).then((networkRes) => {
-        if (networkRes.ok) {
-          const clone = networkRes.clone();
-          e.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.put(req, clone)));
-        }
-        return networkRes;
-      }).catch(() =>
-        caches.match(req).then((cached) => cached || caches.match('./index.html'))
-      )
-    );
+    e.respondWith(handleShellRequest(e, req));
     return;
   }
 
-  // ② それ以外：キャッシュ優先（無ければネットワーク）
-  // 上記のinstall時プリキャッシュにより、追加機能スクリプト等も
-  // ここでキャッシュヒットするようになった。バージョン更新時は
-  // CACHE_VERSIONを上げることで、activateで古いキャッシュごと
-  // 一掃され、次のinstallで新しい内容が入り直す。
-  e.respondWith(
-    caches.match(req).then((response) => {
-      return response || fetch(req);
-    })
-  );
+  const sameOrigin = isSameOrigin(req.url);
+  // 外部のファイルは、JS・CSS・フォント・画像だけ保存して使う（Firebaseなどの通信にはかかわらない）
+  const cacheableExternal = ['script', 'style', 'font', 'image'].includes(req.destination);
+  if (!sameOrigin && !cacheableExternal) return;
+
+  // 「キャッシュを使わず取得したい」という指定（アップデート確認など）は、まずネットから取る
+  const wantsFresh = req.cache === 'no-store' || req.cache === 'reload';
+
+  e.respondWith((async () => {
+    const cache = await caches.open(CACHE_NAME);
+
+    if (wantsFresh) {
+      try {
+        const res = await fetch(req);
+        return res;
+      } catch (err) {
+        const cachedOffline = await cache.match(req, { ignoreSearch: true });
+        if (cachedOffline) return cachedOffline;
+        throw err;
+      }
+    }
+
+    const cached = await cache.match(req);
+    if (cached) return cached;
+
+    try {
+      const res = await fetch(req);
+      // 取れたものは次回のために保存する（外部の画像などは opaque でも保存してよい）
+      if (res && (res.ok || res.type === 'opaque')) {
+        const clone = res.clone();
+        e.waitUntil(cache.put(req, clone).catch(() => {}));
+      }
+      return res;
+    } catch (err) {
+      const fallback = await cache.match(req, { ignoreSearch: true });
+      if (fallback) return fallback;
+      throw err;
+    }
+  })());
 });
+
+
 
 // ==========================================
 // 【プッシュ通知（FCM）の受け取り】（push-notification-system.js / functions/index.js と対）
