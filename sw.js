@@ -136,7 +136,7 @@
 // v135: オフライン対応。HTML・JS・CSS・画像・外部ライブラリ(CDN)を端末にキャッシュし、ネットが無くても起動してレジを使えるようにした
 //       （ネットが無い時にChromeの「恐竜ゲーム」画面が出ないように、画面を開く要求には、保存済みの画面を必ず返す）
 // v136: 店長認証をFirebase方式（firebase-manager-auth.js）に戻した。オフライン中は店長認証できない（manager-auth-local-system.js）
-const CACHE_VERSION = 'v137';
+const CACHE_VERSION = 'v138';
 // v112: 券売機のスマホ縦で商品一覧がスクロールできない不具合を修正／タッチパネルは元の暗証番号に戻す（店員認証はセルフレジのみ）
 // v111: JSファイルを js/ フォルダへ整理（index_min.html の <script src> を js/〜 に変更。sw.js は直下のまま）
 // v110: セルフレジ・タッチパネルのロック解除を店員認証（担当者バーコード）に変更（staff-auth-system.js 新規）
