@@ -11,6 +11,8 @@
 //    （Firebase側のクラウドバックアップと、Google Driveのバックアップを、同時に実行する）。
 //    ・アプリを閉じていて、あとから開き直した時も、バックアップが未実行なら実行する。
 //    ・タイムカードの同期も、このタイミングで送り直す。
+//    ・お会計履歴・商品・会員なども、他の端末へ全部送り直し、他の端末の分も受け取り直す
+//      （オフライン中の会計が、復帰後に他の端末の履歴へ出てくるように）。
 //
 // ※画面そのもの（HTML・JS・CSS）をオフラインで開けるようにする部分は、sw.js（Service Worker）が担当。
 // index_min.html の一番最後で読み込むこと。
@@ -168,7 +170,12 @@
             return Promise.allSettled([
                 callIf('haruPosBackupNow'),
                 callIf('writeCloudBackupIfAvailable'),
-                callIf('haruTimecardSyncNow')
+                callIf('haruTimecardSyncNow'),
+                // オフライン中の会計・変更を、他の端末へ送り直す（Firebaseの送信待ちは、アプリを閉じると消えるため）
+                // sync-system.js の broadcastAllSyncNow：商品・お会計履歴・タイムカード・会員・自動化バーコードを全部送る
+                callIf('broadcastAllSyncNow'),
+                // 逆に、オフライン中に他の端末で変わった分も受け取る
+                callIf('requestFullSync')
             ]);
         }).then(function (results) {
             var failed = results.filter(function (r) { return r.status === 'rejected'; }).length;

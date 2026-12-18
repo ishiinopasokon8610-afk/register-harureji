@@ -7,76 +7,143 @@
 //   ②レシート（画面表示・PNG保存の両方）の下の方に印字
 // する。member-number-system.js（会員番号）と同じ考え方・同じ「フック方式」。
 //
-// 【採番の重複防止（複数端末対応）】
-// member-number-system.js と全く同じ方式：
-//   1. 採番カウンター(pos_receipt_no_counter)を各端末のlocalStorageに保持
-//   2. 発行と同時にAblyで他端末へ新しいカウンター値をブロードキャスト
-//   3. 他端末はカウンターを受信したら「大きい方の値」を採用（常に増加方向のみ）
-//
-// register.js / auth-system.js は直接編集せず、
-//   ・completeTransaction() をフックして、会計完了直後に採番
-//   ・generateReceiptHTML() をフックして、レシート下部に印字
-//   ・renderHistory() をフックして、履歴一覧に列を追加
-// という「フック方式」で実現する。
+// 【採番の重複防止（複数端末・オフライン対応）】
+// 以前は「全端末共通の連番を、他端末へ知らせて合わせる」方式だったため、
+// オフライン中や2台がほぼ同時に会計した時に、同じ番号が発行されていた。
+// → 端末ごとに重ならない番号にした。
+//   形式: R + 端末コード2文字 + 連番4桁   例) RA30012
+//   ・端末コード：この端末だけの2文字（英字を1字以上含む。数字の0・1と、I・Oは使わない）
+//   ・連番　　　：この端末で発行した数（端末ごとに数える）
+//   ・他の端末と通信しなくても重ならないので、オフラインでも2台同時でも大丈夫。
+//   ・端末コードは、この端末だけの保存場所（pos_ で始まらないキー）に持つ。
+//     pos_ のキーはバックアップ／同期で他の端末にも配られてしまうため。
+//   ・万一、別の端末が同じ端末コードを使っていると履歴から分かった時は、
+//     次の発行から、端末コードを自動で変える。
+//   ・保存データが消えても、履歴に残っている自分の最大の連番から続きを数える。
+//   ・以前の番号（R000123 のような数字6桁）はそのまま残る。
 // ==========================================
 
+// 旧方式の共通カウンター（互換のため名前だけ残す。いまは使わない）
 const RECEIPT_NO_COUNTER_KEY = 'pos_receipt_no_counter';
 const RECEIPT_NO_PREFIX = 'R';
-const RECEIPT_NO_DIGITS = 6;
+const RECEIPT_NO_DIGITS = 4;
 
+const RECEIPT_DEV_ID_KEY = 'haru_receipt_dev_id';
+const RECEIPT_DEV_CODE_KEY = 'haru_receipt_dev_code';
+const RECEIPT_DEV_COUNTER_KEY = 'haru_receipt_dev_counter';
+const RECEIPT_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const RECEIPT_NO_PATTERN = /^R([A-Z2-9]{2})(\d{4,})$/;
+
+function receiptLsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function receiptLsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* 無視 */ } }
+
+function readReceiptHistory() {
+    try {
+        const l = JSON.parse(localStorage.getItem('pos_history') || '[]');
+        return Array.isArray(l) ? l : [];
+    } catch (e) { return []; }
+}
+
+// この端末だけのID（ずっと変わらない）
+function getReceiptDevId() {
+    let id = receiptLsGet(RECEIPT_DEV_ID_KEY);
+    if (!id) {
+        id = 'rd_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
+        receiptLsSet(RECEIPT_DEV_ID_KEY, id);
+    }
+    return id;
+}
+
+// 「R＋2文字＋連番」の形なら、端末コードと連番を返す（旧番号は null）
+function parseReceiptNo(no) {
+    const m = RECEIPT_NO_PATTERN.exec(String(no || ''));
+    if (!m || !/[A-Z]/.test(m[1])) return null;
+    return { code: m[1], seq: parseInt(m[2], 10) || 0 };
+}
+
+// 履歴の中で、「別の端末」が使っている端末コードの一覧
+function receiptCodesUsedByOthers(list, myId) {
+    const set = new Set();
+    list.forEach(function (r) {
+        if (!r || !r.receiptDev || r.receiptDev === myId) return;
+        const p = parseReceiptNo(r.receiptNo);
+        if (p) set.add(p.code);
+    });
+    return set;
+}
+
+function newReceiptDevCode(excludeSet) {
+    for (let n = 0; n < 200; n++) {
+        let code = '';
+        const bytes = (window.crypto && window.crypto.getRandomValues) ? window.crypto.getRandomValues(new Uint8Array(2)) : [Math.floor(Math.random() * 256), Math.floor(Math.random() * 256)];
+        for (let i = 0; i < 2; i++) code += RECEIPT_CODE_CHARS[bytes[i] & 31];
+        if (/[A-Z]/.test(code) && !(excludeSet && excludeSet.has(code))) return code;
+    }
+    return 'ZZ';
+}
+
+function getReceiptDevCode() {
+    let code = receiptLsGet(RECEIPT_DEV_CODE_KEY);
+    if (!(code && /^[A-Z2-9]{2}$/.test(code) && /[A-Z]/.test(code))) {
+        code = newReceiptDevCode(receiptCodesUsedByOthers(readReceiptHistory(), getReceiptDevId()));
+        receiptLsSet(RECEIPT_DEV_CODE_KEY, code);
+        receiptLsSet(RECEIPT_DEV_COUNTER_KEY, '0');
+    }
+    return code;
+}
+
+// この端末の連番（互換のため、この名前のまま）
 function getReceiptNoCounter() {
-    return parseInt(localStorage.getItem(RECEIPT_NO_COUNTER_KEY), 10) || 0;
+    return parseInt(receiptLsGet(RECEIPT_DEV_COUNTER_KEY), 10) || 0;
 }
 
-// カウンターは常に増加方向にしか動かさない（他端末からの古い値で巻き戻さない）
-function setReceiptNoCounter(value, broadcast) {
-    if (broadcast === undefined) broadcast = true;
-    const current = getReceiptNoCounter();
-    if (value <= current) return;
-    localStorage.setItem(RECEIPT_NO_COUNTER_KEY, String(value));
-    if (broadcast) broadcastReceiptNoCounter(value);
+// 連番は増える方向にしか動かさない（互換のため残している）
+function setReceiptNoCounter(value) {
+    if (value > getReceiptNoCounter()) receiptLsSet(RECEIPT_DEV_COUNTER_KEY, String(value));
 }
 
-function formatReceiptNo(n) {
-    return RECEIPT_NO_PREFIX + String(n).padStart(RECEIPT_NO_DIGITS, '0');
+function formatReceiptNo(n, code) {
+    return RECEIPT_NO_PREFIX + (code || getReceiptDevCode()) + String(n).padStart(RECEIPT_NO_DIGITS, '0');
 }
 
-// 新しい取引番号を1つ発行する（採番と同時にカウンターを進めて他端末へ通知する）
+// 履歴に残っている「この端末が発行した」番号の最大の連番
+function maxOwnReceiptSeq(list, code, myId) {
+    let max = 0;
+    list.forEach(function (r) {
+        if (!r || r.receiptDev !== myId) return;
+        const p = parseReceiptNo(r.receiptNo);
+        if (p && p.code === code && p.seq > max) max = p.seq;
+    });
+    return max;
+}
+
+// 新しい取引番号を1つ発行する（他の端末とは通信しない）
 function issueNewReceiptNo() {
-    const next = getReceiptNoCounter() + 1;
-    setReceiptNoCounter(next, true);
-    return formatReceiptNo(next);
+    const list = readReceiptHistory();
+    const myId = getReceiptDevId();
+    let code = getReceiptDevCode();
+
+    // 別の端末が同じ端末コードを使っていたら、自分のコードを変える
+    const others = receiptCodesUsedByOthers(list, myId);
+    if (others.has(code)) {
+        code = newReceiptDevCode(others);
+        receiptLsSet(RECEIPT_DEV_CODE_KEY, code);
+        receiptLsSet(RECEIPT_DEV_COUNTER_KEY, '0');
+    }
+
+    const next = Math.max(getReceiptNoCounter(), maxOwnReceiptSeq(list, code, myId)) + 1;
+    receiptLsSet(RECEIPT_DEV_COUNTER_KEY, String(next));
+    return formatReceiptNo(next, code);
 }
 
-/* =========================================================
-   API（Ably）経由でのカウンター同期
-   ========================================================= */
-function broadcastReceiptNoCounter(value) {
-    if (typeof channel !== 'undefined' && channel) {
-        try {
-            channel.publish('receipt-no-counter-sync', {
-                counter: value,
-                senderId: (typeof SYNC_DEVICE_ID !== 'undefined') ? SYNC_DEVICE_ID : null,
-                time: Date.now()
-            });
-        } catch (err) {
-            console.warn('取引番号カウンターの同期送信に失敗しました:', err);
-        }
-    }
+// 履歴レコードに、取引番号と「発行した端末」の印を付ける
+function assignReceiptNoTo(rec) {
+    rec.receiptNo = issueNewReceiptNo();
+    rec.receiptDev = getReceiptDevId();
 }
 
-(function waitForChannelAndSubscribeReceiptNoSync() {
-    if (typeof channel !== 'undefined' && channel) {
-        channel.subscribe('receipt-no-counter-sync', (msg) => {
-            if (msg && msg.data && typeof msg.data.counter === 'number') {
-                // 受信した値をそのまま反映する（再送信はしない＝無限ループ防止）
-                setReceiptNoCounter(msg.data.counter, false);
-            }
-        });
-    } else {
-        setTimeout(waitForChannelAndSubscribeReceiptNoSync, 500);
-    }
-})();
+// 旧方式の同期の呼び出しが残っていても困らないように、何もしない形で残す
+function broadcastReceiptNoCounter() { /* 端末ごとの番号になったため、他端末へ知らせる必要はない */ }
 
 /* =========================================================
    フック①：お会計完了時に、その場でできた履歴レコードへ採番する
@@ -102,7 +169,7 @@ function broadcastReceiptNoCounter(value) {
             try {
                 const afterList = JSON.parse(localStorage.getItem('pos_history') || '[]');
                 if (afterList.length > beforeCount && !afterList[0].receiptNo) {
-                    afterList[0].receiptNo = issueNewReceiptNo();
+                    assignReceiptNoTo(afterList[0]);
                     localStorage.setItem('pos_history', JSON.stringify(afterList));
                     if (typeof window.haruPosBackupNow === 'function') window.haruPosBackupNow();
                 }
@@ -151,7 +218,7 @@ function appendReceiptNoToReceipt() {
 
     // 直近の取引（今回発行したレシート）に採番されていなければ、表示直前の保険としてその場で採番する
     if (!historyList[0].receiptNo) {
-        historyList[0].receiptNo = issueNewReceiptNo();
+        assignReceiptNoTo(historyList[0]);
         localStorage.setItem('pos_history', JSON.stringify(historyList));
         if (typeof window.haruPosBackupNow === 'function') window.haruPosBackupNow();
     }
@@ -228,7 +295,7 @@ function injectReceiptNoColumn() {
 
 /* =========================================================
    フック④：バックアップ（ローカルファイル／Google Drive）にも
-   取引番号カウンター・削除記録（tombstone）を含める
+   削除記録（tombstone）を含める（取引番号は端末ごとの方式になったため、カウンターは含めない）
    ------------------------------------------
    auth-system.js の buildAllDataObject() / applyImportedDataObject() は
    直接編集せず、既存の member-number-system.js と同じ考え方で、
@@ -244,7 +311,6 @@ function injectReceiptNoColumn() {
         const originalBuild = window.buildAllDataObject;
         window.buildAllDataObject = function (...args) {
             const result = originalBuild.apply(this, args);
-            result.receiptNoCounter = localStorage.getItem(RECEIPT_NO_COUNTER_KEY) || '';
             result.deletedHistory = JSON.parse(localStorage.getItem('pos_deleted_history') || '[]');
             return result;
         };
@@ -252,9 +318,6 @@ function injectReceiptNoColumn() {
         const originalApply = window.applyImportedDataObject;
         window.applyImportedDataObject = function (dataObj, options) {
             const result = originalApply.apply(this, [dataObj, options]);
-            if (dataObj && dataObj.receiptNoCounter !== undefined && dataObj.receiptNoCounter !== '') {
-                setReceiptNoCounter(parseInt(dataObj.receiptNoCounter, 10) || 0, false);
-            }
             if (dataObj && Array.isArray(dataObj.deletedHistory)) {
                 localStorage.setItem('pos_deleted_history', JSON.stringify(dataObj.deletedHistory));
             }

@@ -83,3 +83,12 @@ function syncOrderSystemCheckboxes() {
     }
     tryHook();
 })();
+
+// 他の端末で「呼び出し番号を出す」「オーダーシステムを利用する」を切り替えた時
+// （extra-settings-sync.js が受け取って pos-setting-synced を出す）、
+// データ管理画面を開いていれば、チェックボックスもすぐ同じ状態にする。
+// ※設定の値そのものは pos_ で始まるキーなので、extra-settings-sync.js で他の端末に同期される。
+window.addEventListener('pos-setting-synced', function (e) {
+    const k = e && e.detail && e.detail.key;
+    if (k === SHOW_CALL_NUMBER_KEY || k === USE_ORDER_SYSTEM_KEY) syncOrderSystemCheckboxes();
+});
