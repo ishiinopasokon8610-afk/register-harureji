@@ -6,7 +6,7 @@
 // お会計履歴画面（history-screen）に「🧾 レシート再発行」ボタンを追加する。
 // 押すと、次のどちらかで過去の取引のレシートを、既存のレシート画面
 // （#receipt-print-modal。画像(PNG)保存もそのまま使える）に再表示できる。
-//   ① 取引番号を入力して探す（例: R000123 ／ 123 だけでも可。全角も可）
+//   ① 取引番号を入力して探す（例: R000123 ／ 123 だけでも可 ／ RA30012。全角も可）
 //   ② 「最近の取引」の一覧（新しい順に20件ずつ）から選ぶ
 // 履歴画面はバーコード認証（history-auth-modal）を通った後にしか開けないので、
 // このボタンも同じ認証の内側にある。
@@ -105,14 +105,23 @@
         return window.__receiptReissueTarget || null;
     }
 
-    // 「取引番号 R000123」の形へそろえる（123 / r123 / Ｒ０００１２３ など全部 R000123 に）
-    function normalizeReceiptNoInput(raw) {
-        const half = String(raw || '').replace(/[Ａ-Ｚａ-ｚ０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0)).trim();
-        const digits = half.replace(/\D/g, '');
-        if (!digits) return '';
-        const n = parseInt(digits, 10);
-        if (!n) return '';
-        return (typeof formatReceiptNo === 'function') ? formatReceiptNo(n) : 'R' + String(n).padStart(6, '0');
+    // 入力された取引番号から取引を探す（history-receipt-number-system.js の lookupReceiptByInput を使う）
+    //   123 / 001 → オンライン時の番号 R000123 ／ RA30012 → 端末コード付きの番号（全角・小文字・Rの省略も可）
+    function findRecordByInput(raw) {
+        if (typeof lookupReceiptByInput === 'function') return lookupReceiptByInput(raw, getHistory());
+        // 保険：history-receipt-number-system.js が読み込まれていない時は R+数字6桁で探す
+        const digits = String(raw || '').replace(/\D/g, '');
+        const no = digits ? 'R' + String(parseInt(digits, 10) || 0).padStart(6, '0') : '';
+        return { record: getHistory().find((r) => r && r.receiptNo === no) || null, no: no, candidates: [] };
+    }
+
+    // 見つからない・複数あてはまる時のメッセージ（問題なければ ''）
+    function lookupErrorMessage(raw, found) {
+        if (found.candidates.length > 1) {
+            return `「${raw}」にあてはまる取引番号が複数あります（${found.candidates.join('、')}）。英字を含む番号をそのまま入力してください。`;
+        }
+        if (!found.record) return `取引番号 ${found.no || raw} の取引は見つかりませんでした。`;
+        return '';
     }
 
     /* ---------------------------------------------------------
@@ -292,7 +301,7 @@
                 <h3 class="modal-title navy" style="text-align:center;">🧾 レシート再発行</h3>
                 <p class="modal-desc" style="text-align:center;">取引番号を入力するか、下の一覧から選んでください。</p>
                 <div style="display:flex; gap:8px;">
-                    <input id="receipt-reissue-no-input" class="modal-input" placeholder="取引番号（例: R000123 ／ 123）" autocomplete="off">
+                    <input id="receipt-reissue-no-input" class="modal-input" placeholder="取引番号（例: R000123 ／ 123 ／ RA30012）" autocomplete="off">
                     <button id="receipt-reissue-search-btn" class="modal-btn blue" style="flex:none; padding:8px 18px;">探す</button>
                 </div>
                 <div id="receipt-reissue-error" style="color:#c62828; font-size:12px; min-height:18px; margin:6px 0;"></div>
@@ -371,18 +380,16 @@
     function searchByReceiptNo() {
         const input = document.getElementById('receipt-reissue-no-input');
         if (!input) return;
-        const target = normalizeReceiptNoInput(input.value);
-        if (!target) {
-            setReissueError('取引番号を入力してください（例: R000123 ／ 123）。');
+        const raw = input.value.trim();
+        if (!raw) {
+            setReissueError('取引番号を入力してください（例: R000123 ／ 123 ／ RA30012）。');
             return;
         }
-        const rec = getHistory().find((r) => r && r.receiptNo === target);
-        if (!rec) {
-            setReissueError(`取引番号 ${target} の取引は見つかりませんでした。`);
-            return;
-        }
+        const found = findRecordByInput(raw);
+        const err = lookupErrorMessage(raw, found);
+        if (err) { setReissueError(err); return; }
         setReissueError('');
-        reissueReceipt(rec);
+        reissueReceipt(found.record);
     }
 
     function showReissueModal(show, resetInput) {
@@ -454,7 +461,7 @@
             <div class="modal-box" style="width:min(440px, 94vw); box-sizing:border-box;">
                 <h3 class="modal-title navy" style="text-align:center;">🧾 領収書の発行</h3>
                 <p class="modal-desc" style="text-align:center;">取引番号（レシート下部）を入力してください。</p>
-                <input id="receipt-invoice-no-input" class="modal-input" placeholder="取引番号（例: R000123 ／ 123）" autocomplete="off" inputmode="numeric">
+                <input id="receipt-invoice-no-input" class="modal-input" placeholder="取引番号（例: R000123 ／ 123 ／ RA30012）" autocomplete="off">
                 <p class="modal-desc" style="margin:12px 0 4px;">宛名（空欄のままなら、宛名は空欄で発行します）</p>
                 <input id="receipt-invoice-name-input" class="modal-input" placeholder="例: 山田 太郎（空欄可）" autocomplete="off">
                 <div id="receipt-invoice-error" style="color:#c62828; font-size:12px; min-height:18px; margin:6px 0;"></div>
@@ -496,10 +503,12 @@
     }
 
     function submitInvoice() {
-        const target = normalizeReceiptNoInput(document.getElementById('receipt-invoice-no-input').value);
-        if (!target) { setInvoiceError('取引番号を入力してください（例: R000123 ／ 123）。'); return; }
-        const rec = getHistory().find((r) => r && r.receiptNo === target);
-        if (!rec) { setInvoiceError(`取引番号 ${target} の取引は見つかりませんでした。`); return; }
+        const raw = document.getElementById('receipt-invoice-no-input').value.trim();
+        if (!raw) { setInvoiceError('取引番号を入力してください（例: R000123 ／ 123 ／ RA30012）。'); return; }
+        const found = findRecordByInput(raw);
+        const err = lookupErrorMessage(raw, found);
+        if (err) { setInvoiceError(err); return; }
+        const rec = found.record;
         const clientName = document.getElementById('receipt-invoice-name-input').value.trim();
 
         window.__receiptInvoiceFromRegister = true;

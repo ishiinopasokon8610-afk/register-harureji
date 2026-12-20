@@ -67,28 +67,30 @@ function showConfirmSafe(msg, kana, cb, alertOnly) {
 
 /* ---------- 取引番号の検索 → レジ画面へ読み込み ---------- */
 
-// 「R000123」の「R」を毎回打つのは手間なので、数字だけの入力
-// （例: "123" や "000123"）でも同じ取引を検索できるようにする。
-// 大文字小文字・前後の空白・「R」の有無を吸収し、最終的に
-// history-receipt-number-system.js が発行する形式（R+6桁）に揃える。
-function normalizeReceiptNoInput(raw) {
-    const digits = (raw || '').replace(/[^0-9]/g, '');
-    if (!digits) return '';
-    return 'R' + digits.padStart(6, '0');
-}
-
+// 取引番号の入力は、history-receipt-number-system.js の lookupReceiptByInput() で探す。
+//   ・数字だけ（例: 123 / 001）→ オンライン時の番号 R000123 を探す（無ければ、端末コード付きで連番が同じ1件）
+//   ・端末コード付き（例: RA30012）→ その番号をそのまま探す
+//   ・全角・小文字・「R」の省略は吸収する
 function searchRedoCheckoutTarget() {
     const input = document.getElementById('redo-checkout-no-input');
-    const no = input ? normalizeReceiptNoInput(input.value) : '';
+    const raw = input ? input.value.trim() : '';
 
-    if (!no) {
+    if (!raw) {
         if (typeof playSound === 'function') playSound('error');
         showConfirmSafe('取引番号を入力してください。', 'とりひきばんごう を にゅうりょく し て ください。', () => {}, true);
         return;
     }
 
-    const historyList = getHistoryListSafe();
-    const record = historyList.find(r => r.receiptNo === no);
+    const found = lookupReceiptByInput(raw, getHistoryListSafe());
+
+    if (found.candidates.length > 1) {
+        if (typeof playSound === 'function') playSound('error');
+        showConfirmSafe(`「${raw}」にあてはまる取引番号が複数あります。\n${found.candidates.join('、')}\n英字を含む番号をそのまま入力してください。`, 'ばんごう が ふくすう あり ます。', () => {}, true);
+        return;
+    }
+
+    const record = found.record;
+    const no = found.no || raw;
 
     if (!record) {
         if (typeof playSound === 'function') playSound('error');
