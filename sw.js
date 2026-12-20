@@ -133,10 +133,10 @@
 // ・変更: 全画面ガードを復活（#touch-panel とお席案内の間だけ、解除しても全画面へ戻す。他の画面では何もしない）。v49。
 // ・変更: 領収書発行では「再発行」の枠を出さない。宛名が空欄の時は、書き込めるように線を引く。v50。
 // ・変更: 領収書の発行元を「haruレジ」に変更。v51。
+// v136: 同じ場所のファイル（JS・CSS など）は、ネットがある時は必ず最新を取り、ネットが無い時だけ保存済みを使う方式に変更（古いファイルが残らないように）
 // v135: オフライン対応。HTML・JS・CSS・画像・外部ライブラリ(CDN)を端末にキャッシュし、ネットが無くても起動してレジを使えるようにした
 //       （ネットが無い時にChromeの「恐竜ゲーム」画面が出ないように、画面を開く要求には、保存済みの画面を必ず返す）
-// v136: 店長認証をFirebase方式（firebase-manager-auth.js）に戻した。オフライン中は店長認証できない（manager-auth-local-system.js）
-const CACHE_VERSION = 'v140';
+const CACHE_VERSION = 'v137';
 // v112: 券売機のスマホ縦で商品一覧がスクロールできない不具合を修正／タッチパネルは元の暗証番号に戻す（店員認証はセルフレジのみ）
 // v111: JSファイルを js/ フォルダへ整理（index_min.html の <script src> を js/〜 に変更。sw.js は直下のまま）
 // v110: セルフレジ・タッチパネルのロック解除を店員認証（担当者バーコード）に変更（staff-auth-system.js 新規）
@@ -404,6 +404,27 @@ self.addEventListener('fetch', (e) => {
       }
     }
 
+    // 同じ場所のファイル（JS・CSS・データなど）：ネットがある時は、必ず最新を取りに行く。
+    // ネットが無い・遅すぎる（4秒）時だけ、保存済みを使う（古いファイルが残らないようにするため）。
+    if (sameOrigin) {
+      try {
+        const res = await Promise.race([
+          fetch(req, { cache: 'no-cache' }),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 4000))
+        ]);
+        if (res && res.ok) {
+          const clone = res.clone();
+          e.waitUntil(cache.put(req, clone).catch(() => {}));
+        }
+        return res;
+      } catch (err) {
+        const saved = (await cache.match(req)) || (await cache.match(req, { ignoreSearch: true }));
+        if (saved) return saved;
+        throw err;
+      }
+    }
+
+    // 外部のファイル（ライブラリ・画像など）：保存済みがあればそれを使う
     const cached = await cache.match(req);
     if (cached) return cached;
 

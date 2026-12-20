@@ -1778,3 +1778,11 @@ body.refund-mode,
 .haru-offline-banner.is-ok { background: #2e7d32; }
 .haru-offline-banner.is-warn { background: #ef6c00; }
 .haru-online-only-disabled.haru-online-only-disabled { opacity: 0.4; filter: grayscale(0.8); cursor: not-allowed; pointer-events: none; }
+
+/* ===== タッチパネル：Windowsのタスクバーに隠れないよう、下をあける（--tp-taskbar-h は touch-panel-taskbar-safe-area-system.js が設定） ===== */
+#touch-panel-overlay,
+#seat-guide-overlay {
+    bottom: var(--tp-taskbar-h, 0px) !important;
+    height: calc(100vh - var(--tp-taskbar-h, 0px)) !important;
+    max-height: calc(100vh - var(--tp-taskbar-h, 0px)) !important;
+}
