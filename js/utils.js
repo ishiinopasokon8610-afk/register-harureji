@@ -341,3 +341,77 @@ function checkOrientation() {
 }
 window.addEventListener('resize', checkOrientation);
 window.addEventListener('orientationchange', checkOrientation);
+(function(){
+'use strict';
+function $(id){return document.getElementById(id);}
+function sound(n){if(typeof playSound==='function')playSound(n);}
+function msg(t){if(typeof showCustomConfirm==='function')showCustomConfirm(t,t,function(){},true);else alert(t);}
+
+/* 右下の時計 → 大きく表示（見た目はここで指定。どの画面サイズでもはみ出さない） */
+var timer=null,ID='hf-bigclock';
+function draw(){
+  var box=$(ID);if(!box)return;
+  var d=new Date(),z=function(n){return ('0'+n).slice(-2);};
+  box.children[0].textContent=(d.getMonth()+1)+'月'+d.getDate()+'日（'+'日月火水木金土'.charAt(d.getDay())+'）';
+  box.children[1].textContent=d.getHours()+':'+z(d.getMinutes())+':'+z(d.getSeconds());
+}
+document.addEventListener('click',function(e){
+  var open=$(ID);
+  if(open&&open.contains(e.target)){e.stopPropagation();clearInterval(timer);open.remove();return;}
+  if(e.target&&e.target.id==='global-clock'){
+    e.stopPropagation();var b=document.createElement('div');b.id=ID;
+    b.style.cssText='position:fixed;inset:0;z-index:2147482500;background:#000;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:sans-serif;font-variant-numeric:tabular-nums;line-height:1.2;white-space:nowrap;cursor:pointer';
+    b.innerHTML='<div style="font-size:min(6vw,8vh)"></div><div style="font-size:min(18vw,40vh)"></div>';
+    (document.fullscreenElement&&document.fullscreenElement!==document.documentElement?document.fullscreenElement:document.body).appendChild(b);
+    draw();timer=setInterval(draw,500);
+  }
+},true);
+
+})();
+
+/* 「店長にする」ボタン：ここで直接受け取る */
+(function(){
+'use strict';
+function sound(n){if(typeof playSound==='function')playSound(n);}
+function msg(t){if(typeof showCustomConfirm==='function')showCustomConfirm(t,t,function(){},true);else alert(t);}
+function makeManager(index){
+    var c=clerks[index],code=String((c&&c.barcode)||'').trim();
+    if(!navigator.onLine){sound('error');msg('オフラインでは店長を変更できません。');return;}
+    if(!/^[0-9]{4,}$/.test(code)){sound('error');msg('店長にするには、数字4桁以上のバーコードを登録してください。');return;}
+    var w=document.createElement('div');
+    w.style.cssText='position:fixed;inset:0;z-index:2147482600;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center';
+    w.innerHTML='<div style="background:#fff;color:#000;padding:16px;border:1px solid #888;width:min(90vw,360px);box-sizing:border-box;text-align:left"><p id="hf-q" style="margin:0 0 12px;font-weight:bold"></p><label for="hf-old">今の店長のバーコードを読み取ってください</label><input id="hf-old" type="password" inputmode="numeric" autocomplete="off" style="width:100%;box-sizing:border-box;font-size:20px;padding:6px;margin-top:4px"><p id="hf-err" style="color:#c00;font-size:13px;min-height:1.4em;margin:6px 0"></p><div style="text-align:right"><button id="hf-ng" style="padding:8px 16px;margin-right:8px">キャンセル</button><button id="hf-ok" style="padding:8px 16px">店長にする</button></div></div>';
+    document.body.appendChild(w);
+    w.querySelector('#hf-q').textContent=c.name+' さんを店長にします（今の店長は解除されます）';
+    var input=w.querySelector('#hf-old'),ok=w.querySelector('#hf-ok');input.focus();
+    w.querySelector('#hf-ng').onclick=function(){w.remove();};
+    async function run(){
+      var old=input.value.replace(/[０-９]/g,function(ch){return String.fromCharCode(ch.charCodeAt(0)-0xFEE0);}).trim();if(!old||ok.disabled)return;ok.disabled=true;
+      try{
+        await firebase.auth().setPersistence(firebase.auth.Auth.Persistence.SESSION);
+        var res=await firebase.auth().signInWithEmailAndPassword(MANAGER_AUTH_EMAIL,MANAGER_AUTH_PREFIX+old);
+        await res.user.updatePassword(MANAGER_AUTH_PREFIX+code);
+      }catch(e){
+       if(!(typeof isLocalManagerBarcode==='function'&&isLocalManagerBarcode(old))){
+        ok.disabled=false;input.value='';sound('error');
+        var c2=(e&&e.code)||'';
+        w.querySelector('#hf-err').textContent=(c2==='auth/invalid-credential'||c2==='auth/wrong-password')?'今の店長のバーコードが違います。':'変更できませんでした（'+(c2||(e&&e.message)||e)+'）';
+        input.focus();return;
+       }
+      }
+      clerks.forEach(function(x){if(x.name==='店長')x.name='店員';x.isManager=false;delete x.manager;delete x.role;});
+      clerks[index].name='店長';clerks[index].isManager=true;
+      localStorage.setItem('pos_clerks',JSON.stringify(clerks));
+      activeClerkName='店長';localStorage.setItem('pos_active_clerk','店長');
+      renderClerks();w.remove();sound('success');msg('店長を変更しました。このバーコードが店長認証になります。');
+    }
+    ok.onclick=run;input.onkeydown=function(e){if(e.key==='Enter'){e.preventDefault();e.stopPropagation();run();}};
+  }
+document.addEventListener('click',function(e){
+  var b=e.target&&e.target.closest&&e.target.closest('[onclick^="changeToManager("]');
+  if(!b)return;
+  e.preventDefault();e.stopImmediatePropagation();
+  try{makeManager(parseInt(b.getAttribute('onclick').replace(/\D/g,''),10));}
+  catch(err){alert('店長の変更でエラー: '+err.message);}
+},true);
+})();

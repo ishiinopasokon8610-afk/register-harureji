@@ -967,6 +967,7 @@ const POS_COLOR_MODE_KEY = 'pos_color_mode'; // 'normal' | 'light' | 'dark' | 'd
 
 function getPosColorMode() {
     const saved = localStorage.getItem(POS_COLOR_MODE_KEY);
+    if (saved === 'light') return 'normal';   // 「ライトモード」は「通常」にまとめた
     if (saved === 'normal' || saved === 'light' || saved === 'dark' || saved === 'device') {
         return saved;
     }
@@ -1039,6 +1040,12 @@ function isCustomerScreenActive() {
 // 強制方向を返す。ナイトモード（dark）はこれまで通り客用画面にも適用
 // されるが、ライトモード（light）だけは客用画面表示中は無効になる。
 function computeEffectiveForceMode(mode) {
+    // ライトは色を上書きせず、元の見やすい配色をそのまま使う
+    const forced = computeRawForceMode(mode);
+    return forced === 'light' ? null : forced;
+}
+
+function computeRawForceMode(mode) {
     const resolved = resolveForceMode(mode);
     // 【変更】客用画面（タッチパネルの客用モード・セルフレジ含む）が表示されている間は、
     // ライトモードだけでなくダークモードも適用しない（お客様に見せる画面は本来の色のまま）
@@ -1126,8 +1133,7 @@ function ensureColorModeButtons() {
     container.id = 'pos-color-mode-buttons';
 
     const modeDefs = [
-        { mode: 'normal', label: '⚪ 通常', aria: '通常（配色を変更しない）' },
-        { mode: 'light', label: '☀️ ライトモード', aria: 'ライトモード（背景白・文字黒に固定）' },
+        { mode: 'normal', label: '⚪ 通常（ライトモード）', aria: '通常（ライトモード）' },
         { mode: 'dark', label: '🌙 ダークモード', aria: 'ダークモード（背景黒に固定）' },
         { mode: 'device', label: '🖥️ デバイスに合わせる', aria: 'デバイスに合わせる（端末の設定がダークのときだけダークモードにする）' }
     ];

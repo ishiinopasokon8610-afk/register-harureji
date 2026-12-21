@@ -34,6 +34,12 @@ const MANAGER_AUTH_EMAIL = 'manager@haru-pos.local';
 // 例：バーコードが 1234 で、下のPREFIXが 'pos-' のままなら → パスワードは pos-1234
 const MANAGER_AUTH_PREFIX = 'pos-';
 
+// 担当者管理で「店長」になっている人のバーコードかどうか
+function isLocalManagerBarcode(val) {
+    const list = typeof window.haruManagerClerks === 'function' ? window.haruManagerClerks() : [];
+    return list.some((c) => String(c.barcode).trim() === val);
+}
+
 function isFirebaseAuthReady() {
     return typeof firebase !== 'undefined' && typeof firebase.auth === 'function';
 }
@@ -105,7 +111,14 @@ function isFirebaseAuthReady() {
 
                 // ここでバーコードの値（4桁）に固定PREFIXを付けてパスワード形式にし、
                 // Firebaseへ送信する。実際の正誤判定はFirebaseのサーバー側で行われる。
-                await firebase.auth().signInWithEmailAndPassword(MANAGER_AUTH_EMAIL, MANAGER_AUTH_PREFIX + val);
+                try {
+                    await firebase.auth().signInWithEmailAndPassword(MANAGER_AUTH_EMAIL, MANAGER_AUTH_PREFIX + val);
+                    sessionStorage.removeItem('pos_manager_auth_local');
+                } catch (e) {
+                    // Firebaseで通らなくても、担当者管理の「店長」のバーコードと一致すれば認証する
+                    if (!isLocalManagerBarcode(val)) throw e;
+                    sessionStorage.setItem('pos_manager_auth_local', 'true');
+                }
 
                 if (typeof playSound === 'function') playSound('success');
                 if (typeof closeManagerAuth === 'function') closeManagerAuth();
@@ -249,6 +262,11 @@ setInterval(() => {
 
         const originalIsManagerAuthorized = isManagerAuthorized;
         window.isManagerAuthorized = function () {
+            // 担当者の店長バーコードで認証した場合（認証から10分間）
+            if (sessionStorage.getItem('pos_manager_auth_local') === 'true') {
+                return sessionStorage.getItem('pos_manager_auth') === 'true' &&
+                    Date.now() - Number(sessionStorage.getItem('pos_manager_auth_time')) < MANAGER_FIREBASE_SESSION_MAX_MS;
+            }
             if (!originalIsManagerAuthorized()) return false;
 
             const user = firebase.auth().currentUser;

@@ -51,6 +51,9 @@
     const AUTO_COMPARE_MIN_GAP_MS = 10 * 60 * 1000; // FirebaseとDriveの保存日時がこれ以上離れていたら「食い違い」候補
     const LAST_BACKUP_AT_KEY = 'pos_sync_last_backup_at'; // pos_sync_ で始まるので、同期・バックアップの対象外
     const COMPARED_SESSION_KEY = 'pos_dualbackup_compared';
+    const PERIODIC_MS = 5 * 60 * 1000;            // 定期バックアップの間隔
+    const OWN_HASH_KEY = 'pos_sync_last_backup_hash';
+    const MAX_CIPHER_CHARS = 11900000;            // database.rules.json の上限（1200万文字）の手前
 
     let saveTimer = null;
     let saving = false;
@@ -102,9 +105,10 @@
         return value;
     }
 
-    function buildBackupForFirebase() {
+    function buildBackupForFirebase(keepImages) {
         if (typeof buildAllDataObject !== 'function') return null;
         const src = buildAllDataObject();
+        if (keepImages) return src;             // Google Driveと同じ内容
         const out = {};
         Object.keys(src).forEach((k) => {
             const v = stripBigImages(src[k], 0);
@@ -136,12 +140,12 @@
     /* =========================================================
        ① Firebaseへの保存
        ========================================================= */
-    async function saveFirebaseBackup(force) {
+    async function saveFirebaseBackup(force, periodic) {
         if (saving) return false;
         if (isCustomerDisplay() || !firebaseReady()) return false;
         saving = true;
         try {
-            const obj = buildBackupForFirebase();
+            let obj = buildBackupForFirebase(true);
             if (!obj) return false;
 
             const forHash = Object.assign({}, obj);
@@ -149,13 +153,19 @@
             const hash = await sha256Hex(JSON.stringify(forHash));
 
             const ref = backupRef();
+            // 定期保存は、この端末の内容が変わった時だけ（古い端末が新しい控えを上書きしないように）
+            if (periodic && localStorage.getItem(OWN_HASH_KEY) === hash) return false;
             if (!force) {
                 const remoteHash = (await ref.child('h').once('value')).val();
                 if (remoteHash === hash) return false; // すでに同じ内容が保存されている
             }
 
             const s = summaryOf(obj);
-            const cipher = await ps().encryptJson(obj);
+            let cipher = await ps().encryptJson(obj);
+            if (cipher.length >= MAX_CIPHER_CHARS) {   // 大きすぎる時だけ、大きい画像を外して保存する
+                obj = buildBackupForFirebase(false);
+                cipher = await ps().encryptJson(obj);
+            }
             await ref.set({
                 d: cipher,
                 h: hash,
@@ -163,7 +173,7 @@
                 s: ps().DEVICE_TAG,
                 n: { p: s.p, hi: s.hi, c: s.c }
             });
-            try { localStorage.setItem(LAST_BACKUP_AT_KEY, String(Date.now())); } catch (e) { /* 無視 */ }
+            try { localStorage.setItem(OWN_HASH_KEY, hash); localStorage.setItem(LAST_BACKUP_AT_KEY, String(Date.now())); } catch (e) { /* 無視 */ }
             return true;
         } catch (e) {
             console.warn('[dual-backup] Firebaseへのバックアップに失敗しました:', e && e.message ? e.message : e);
@@ -198,6 +208,8 @@
         }
         tryHook();
     })();
+
+    setInterval(() => { if (navigator.onLine) saveFirebaseBackup(false, true); }, PERIODIC_MS);
 
     window.addEventListener('pos-sync-ready', () => setTimeout(scheduleFirebaseBackup, 20 * 1000));
 

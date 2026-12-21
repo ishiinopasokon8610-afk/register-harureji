@@ -223,3 +223,27 @@
 
     window.haruRunBackupAllNow = runBackupAll;
 })();
+
+(function(){
+'use strict';
+function $(id){return document.getElementById(id);}
+function sound(n){if(typeof playSound==='function')playSound(n);}
+function msg(t){if(typeof showCustomConfirm==='function')showCustomConfirm(t,t,function(){},true);else alert(t);}
+
+/* オフラインではタッチパネルを開けない */
+var wasOpen=false;
+setInterval(function(){
+  var o=$('touch-panel-overlay');
+  var open=!!o&&getComputedStyle(o).display!=='none';
+  if(open&&!wasOpen&&!navigator.onLine){
+    if(typeof window.closeTouchPanel==='function'){try{window.closeTouchPanel();}catch(e){}}
+    if(o.isConnected)o.style.display='none';
+    if(document.fullscreenElement)document.exitFullscreen().catch(function(){});
+    sound('error');msg('オフラインではタッチパネルを開けません。ネットにつないでください。');
+    open=false;
+  }
+  wasOpen=open;
+  document.documentElement.classList.toggle('hf-tp',open);
+},150);
+
+})();

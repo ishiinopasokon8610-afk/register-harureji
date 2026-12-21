@@ -1786,3 +1786,10 @@ body.refund-mode,
     height: calc(100vh - var(--tp-taskbar-h, 0px)) !important;
     max-height: calc(100vh - var(--tp-taskbar-h, 0px)) !important;
 }
+
+/* タッチパネル下の隙間・画像付き商品の価格*/
+:root:fullscreen{--tp-taskbar-h:0px!important}
+@media (display-mode:fullscreen){:root{--tp-taskbar-h:0px!important}}
+html.hf-tp,html.hf-tp body{overflow:hidden!important}
+#custom-buttons-area .pbl-has-img .pbl-label small{display:inline-block!important;background:#fff!important;color:#c62828!important;font-weight:800!important;font-size:1.25em!important;padding:0 8px;border-radius:6px;margin-top:3px;opacity:1!important}
+#global-clock{cursor:pointer;pointer-events:auto!important;z-index:2147482000!important}
