@@ -11954,7 +11954,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.99';
+const APP_VERSION = 'v3.0.100';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -25960,5 +25960,181 @@ haruBundle.add("ui-fit-receipt-brightness-system.js", function () {
         show();
     }
     if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+});
+/* ===================== google-drive-sync-prompt-system.js ===================== */
+haruBundle.add("google-drive-sync-prompt-system.js", function () {
+// ==========================================
+// google-drive-sync-prompt-system.js
+// ------------------------------------------
+// ホーム画面を開いた時、Google Driveと同期できていなければ
+// 「同期しますか？」と聞く（アプリを開くごとに1回）
+// 「しない」「あとで」を押した端末では、30日間は聞かない
+// ==========================================
+(function () {
+    'use strict';
+    const ASKED_KEY = 'pos_gdrive_prompt_asked';
+    const IMPORTED_KEY = 'pos_gdrive_last_imported_savedat';
+    // pos_sync_ で始まるキーは端末ごと（他の端末には同期されない）
+    const DECLINED_KEY = 'pos_sync_gdrive_prompt_declined_at';
+    const DECLINE_PERIOD = 30 * 24 * 60 * 60 * 1000;   // 30日
+    let holdAutoBackup = false;   // どちらを使うか選んでいる間は、自動保存を止める
+
+    function isConnected() { return localStorage.getItem('pos_gdrive_connected') === 'true'; }
+    function hasToken() { return typeof hasValidGoogleDriveToken === 'function' && hasValidGoogleDriveToken(); }
+
+    // お客様が使う画面の端末では出さない
+    function isCustomerDevice() {
+        return localStorage.getItem('pos_is_customer_display_device') === 'true' ||
+            localStorage.getItem('pos_sync_self_checkout_mode') === '1' ||
+            localStorage.getItem('pos_sync_ticket_mode') === '1' ||
+            !!document.getElementById('touch-panel-overlay');
+    }
+
+    function isVisible(el) { return getComputedStyle(el).display !== 'none' && el.getClientRects().length > 0; }
+
+    // ホーム画面が開いていて、他のポップアップが出ていない時だけ
+    function isHomeReady() {
+        const home = document.getElementById('home-screen');
+        if (!home || !home.classList.contains('active')) return false;
+        const others = document.querySelectorAll('.modal-overlay, #first-visit-notice-modal, #app-loading-overlay, #dual-backup-overlay, #clock-skew-overlay');
+        return !Array.from(others).some(isVisible);
+    }
+
+    function showDialog(message, buttons) {
+        closeDialog();
+        const overlay = document.createElement('div');
+        overlay.id = 'gdrive-prompt-overlay';
+        overlay.style.cssText = 'position:fixed;inset:0;z-index:100060;background:rgba(0,0,0,0.6);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;';
+        const box = document.createElement('div');
+        box.style.cssText = 'background:#fff;color:#222;border-radius:14px;width:100%;max-width:420px;padding:20px;box-sizing:border-box;text-align:center;';
+        const text = document.createElement('p');
+        text.style.cssText = 'margin:0 0 16px;font-size:17px;font-weight:bold;line-height:1.7;white-space:pre-line;color:#222;';
+        text.textContent = message;
+        box.appendChild(text);
+        buttons.forEach(function (b) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.textContent = b.label;
+            btn.style.cssText = 'display:block;width:100%;margin-top:8px;padding:14px;border:none;border-radius:10px;font-size:16px;font-weight:bold;cursor:pointer;color:#fff;background:' + (b.color || '#2e7d32') + ';';
+            btn.addEventListener('click', function () {
+                if (typeof playSound === 'function') playSound('click');
+                b.action();
+            });
+            box.appendChild(btn);
+        });
+        overlay.appendChild(box);
+        document.body.appendChild(overlay);
+    }
+
+    function closeDialog() {
+        const o = document.getElementById('gdrive-prompt-overlay');
+        if (o) o.remove();
+    }
+
+    function notice(message) {
+        showDialog(message, [{ label: 'OK', action: closeDialog }]);
+    }
+
+    function recentlyDeclined() {
+        const at = Number(localStorage.getItem(DECLINED_KEY)) || 0;
+        return Date.now() - at < DECLINE_PERIOD;
+    }
+
+    function showLater() {
+        localStorage.setItem(DECLINED_KEY, String(Date.now()));
+        notice('あとからデータ管理で同期できます。');
+    }
+
+    // どちらを使うか決めなかった時は、勝手に上書きされないように連携を外す
+    function cancelConnection() {
+        localStorage.removeItem('pos_gdrive_connected');
+        localStorage.removeItem('pos_gdrive_token_cache');
+        gDriveAccessToken = null;
+        gDriveAccessTokenExpiresAt = 0;
+        holdAutoBackup = false;
+        showLater();
+    }
+
+    async function upload() {
+        holdAutoBackup = false;
+        showDialog('同期しています…', []);
+        gDriveLastBackupSnapshot = null;
+        await backupToGoogleDriveNow(true);
+        notice(gDriveLastBackupSnapshot ? '同期できました！' : '同期できませんでした。\nあとからデータ管理で同期できます。');
+    }
+
+    function download(data) {
+        holdAutoBackup = false;
+        closeDialog();
+        if (data.savedAt) localStorage.setItem(IMPORTED_KEY, String(data.savedAt));
+        applyImportedDataObject(data);   // 完了メッセージのあと、画面が読み込み直されます
+    }
+
+    async function sync() {
+        holdAutoBackup = true;
+        try {
+            await window.connectGoogleDrive(true);
+            if (!hasToken()) throw new Error('ログインできませんでした');
+            // connectGoogleDrive が出す完了メッセージは閉じて、こちらの表示にまとめる
+            const modal = document.getElementById('custom-confirm-modal');
+            if (modal) modal.style.display = 'none';
+            showDialog('同期しています…', []);
+
+            const fileId = await findGoogleDriveBackupFileId();
+            if (!fileId) { await upload(); return; }
+
+            const res = await gDriveApiFetch('https://www.googleapis.com/drive/v3/files/' + fileId + '?alt=media');
+            if (!res.ok) throw new Error('Drive取得エラー: ' + res.status);
+            const data = await res.json();
+
+            const local = buildAllDataObject();
+            const isEmptyDevice = !local.products.length && !local.history.length && !local.customers.length;
+            if (isEmptyDevice) { download(data); return; }
+
+            const savedAt = data.savedAt ? new Date(data.savedAt).toLocaleString('ja-JP') : '不明';
+            showDialog('どちらのデータを使いますか？\nGoogle Driveの保存日時：' + savedAt, [
+                { label: 'Google Driveのデータを読み込む', action: function () { download(data); } },
+                { label: 'この端末のデータをDriveに保存する', color: '#1976d2', action: upload },
+                { label: 'あとで', color: '#757575', action: cancelConnection }
+            ]);
+        } catch (err) {
+            console.warn('[gdrive-prompt] 同期に失敗しました:', err);
+            holdAutoBackup = false;
+            notice('同期できませんでした。\nあとからデータ管理で同期できます。');
+        }
+    }
+
+    function ask() {
+        sessionStorage.setItem(ASKED_KEY, '1');
+        // 先に読み込んでおくと、ログイン画面がブロックされにくい
+        loadGoogleIdentityServicesScript().catch(function () {});
+        showDialog('Google Driveと同期しますか？', [
+            { label: 'する', action: sync },
+            { label: 'しない', color: '#757575', action: showLater }
+        ]);
+    }
+
+    function start() {
+        if (typeof window.backupToGoogleDriveNow !== 'function') { setTimeout(start, 500); return; }
+        const original = window.backupToGoogleDriveNow;
+        window.backupToGoogleDriveNow = async function (silent) {
+            if (silent && holdAutoBackup) return;
+            return original.call(this, silent);
+        };
+
+        const timer = setInterval(function () {
+            if (sessionStorage.getItem(ASKED_KEY) === '1' || recentlyDeclined() || isCustomerDevice() || (isConnected() && hasToken())) {
+                clearInterval(timer);
+                return;
+            }
+            if (!navigator.onLine || !isHomeReady()) return;
+            clearInterval(timer);
+            ask();
+        }, 2000);
+    }
+
+    // 他の同期の部品が準備できるまで少し待つ
+    window.addEventListener('load', function () { setTimeout(start, 1500); });
 })();
 });
