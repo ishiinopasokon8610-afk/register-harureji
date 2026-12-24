@@ -470,11 +470,15 @@
         const searchTerm = sInput ? sInput.value.trim().toLowerCase() : '';
         if (searchTerm) list = list.filter(p => (p.name || '').toLowerCase().includes(searchTerm));
         list = list.slice().sort((a, b) => (b.usageCount || 0) - (a.usageCount || 0));
+        const seen = new Set();   // 同じ商品（同じJAN）のボタンは1つだけ
+        list = list.filter(p => { const k = prodKey(p); if (seen.has(k)) return false; seen.add(k); return true; });
         return { list, genre, searchTerm };
     }
     function areaWidth() {
         const area = document.getElementById('custom-buttons-area');
-        return Math.max((area && area.clientWidth) || 300, 150);
+        if (!area || !area.clientWidth) return 300;
+        const s = getComputedStyle(area);   // 内側の余白を引かないと、右端のボタンが切れる
+        return Math.max(area.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight), 150);
     }
 
     /* ---------- 配置の計算 ---------- */
@@ -593,6 +597,7 @@
         if (!fbStarted) startFirebase(0);
 
         area.innerHTML = '';
+        document.querySelectorAll('.pbl-canvas').forEach(c => c.remove());   // 別の場所に残った古いボタンも消す
         area.classList.add('pbl-on');
 
         const { list, genre, searchTerm } = currentList();
@@ -775,8 +780,19 @@
         if (editMode && !registerActive()) { editMode = false; commitAll(); buildToolbar(); }
     }, 1000);
 
+    // 翻訳や文字サイズの変更などで、欄の幅だけが変わった時も並べ直す
+    function watchWidth() {
+        const area = document.getElementById('custom-buttons-area');
+        if (!area || !window.ResizeObserver) return;
+        new ResizeObserver(() => {
+            if (!registerActive() || editMode || dragging || !cur.W) return;
+            if (Math.abs(areaWidth() - cur.W) > 2) render();
+        }).observe(area);
+    }
+
     function boot() {
         ensureStyle();
+        watchWidth();
         startFirebase(0);
         if (registerActive()) render();
     }

@@ -6,7 +6,7 @@
 //   ② 店長認証の失敗が続いたときの緊急通知        （旧 manager-auth-failure-alert-system.js）
 //   ③ 通知の×ボタン・左右スワイプ・1件だけ表示・通知の履歴（データ管理）・パソコンのOS通知（デベロッパーモード）
 //                                                   （旧 notification-dismiss-history-system.js）
-// index_min.html には、このファイル1つだけを読み込みます（②③の読み込み行は不要です）。
+// index.html には、このファイル1つだけを読み込みます（②③の読み込み行は不要です）。
 // mobile-notification-fix-system.js は、このファイルより「後ろ」に読み込んでください（これまで通り）。
 // ==========================================
 

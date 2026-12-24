@@ -1438,7 +1438,7 @@
         if (!$('sc-home-grid-style')) {
             const gs = document.createElement('style');
             gs.id = 'sc-home-grid-style';
-            gs.textContent = '@media screen and (min-width: 701px) { #home-screen .home-grid { grid-template-columns: 1fr 1fr !important; } }';
+            gs.textContent = '@media screen and (min-width: 701px) { #home-screen .home-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important; } }';
             document.head.appendChild(gs);
         }
 

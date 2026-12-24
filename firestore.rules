@@ -1,37 +1,76 @@
-rules_version = '2';
-service cloud.firestore {
-  match /databases/{database}/documents {
-
-    // ==========================================================
-    // 店舗ごとの「合言葉」設定（SHA-256ハッシュのみを保持）
-    // ------------------------------------------------------------
-    // 合言葉そのものは一切保存しない。クライアント側(shop-id-system.js)で
-    // SHA-256ハッシュ化してから送信し、ここではハッシュだけを比較する。
-    // ==========================================================
-    match /shops/{shopId}/config/auth {
-      allow read: if request.auth != null;
-
-      // 新規作成：この店舗IDでまだ合言葉が登録されていない場合のみ、
-      // 認証済みユーザーなら誰でも「最初の1回」だけ登録できる
-      // （＝店舗IDを知っていて、これから使い始める人）。
-      allow create: if request.auth != null
-                    && !exists(/databases/$(database)/documents/shops/$(shopId)/config/auth)
-                    && request.resource.data.passphraseHash is string
-                    && request.resource.data.passphraseHash.size() == 64;
-
-      // 更新（合言葉の変更）：現在の合言葉ハッシュを知っている
-      // （＝oldPassphraseHashとして正しい値を送れる）人だけが変更できる。
-      allow update: if request.auth != null
-                    && request.resource.data.passphraseHash is string
-                    && request.resource.data.passphraseHash.size() == 64
-                    && request.resource.data.oldPassphraseHash == resource.data.passphraseHash;
-
-      allow delete: if false;
-    }
-
-    // 上記以外は明示的にブロック（デフォルト拒否）
-    match /{document=**} {
-      allow read, write: if false;
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "pos_sync": {
+      "$code": {
+        ".validate": "$code.matches(/^[0-9a-f]{32}$/)",
+        ".read": true,
+        ".write": true,
+        "meta": {
+          ".validate": "newData.hasChildren(['createdAt'])"
+        },
+        "events": {
+          ".indexOn": [
+            "t"
+          ],
+          "$eventId": {
+            ".validate": "newData.hasChildren(['n','t','d']) && newData.child('d').isString() && newData.child('d').val().length < 12000000"
+          }
+        },
+        "live": {
+          ".indexOn": [
+            "t"
+          ],
+          "$eventId": {
+            ".validate": "newData.hasChildren(['n','t','d']) && newData.child('d').isString() && newData.child('d').val().length < 12000000"
+          }
+        },
+        "presence": {
+          "$deviceId": {
+            ".validate": "newData.hasChildren(['t'])"
+          }
+        },
+        "registers": {
+          "$deviceId": {
+            ".validate": "newData.hasChildren(['no','t']) && newData.child('no').isNumber()"
+          }
+        },
+        "business_state": {
+          ".validate": "newData.hasChildren(['d','t']) && newData.child('d').isString() && newData.child('d').val().length < 100000"
+        },
+        "push_tokens": {
+          "$hash": {
+            ".validate": "$hash.matches(/^[0-9a-f]{64}$/) && newData.hasChildren(['token','t']) && newData.child('token').isString() && newData.child('token').val().length < 600"
+          }
+        },
+        "push_outbox": {
+          ".indexOn": [
+            "t"
+          ],
+          "$id": {
+            ".validate": "$id.matches(/^[0-9a-f]{32}$/) && newData.hasChildren(['title','t']) && newData.child('title').isString() && newData.child('title').val().length <= 200 && (!newData.hasChild('body') || (newData.child('body').isString() && newData.child('body').val().length <= 600))"
+          }
+        },
+        "push_sent": {
+          ".indexOn": [
+            "t"
+          ]
+        }
+      }
+    },
+    "pos_backup": {
+      "$code": {
+        ".validate": "$code.matches(/^[0-9a-f]{32}$/) && newData.hasChildren(['d','h','at'])",
+        ".read": true,
+        ".write": true,
+        "d": {
+          ".validate": "newData.isString() && newData.val().length < 12000000"
+        },
+        "h": {
+          ".validate": "newData.isString() && newData.val().length < 100"
+        }
+      }
     }
   }
 }

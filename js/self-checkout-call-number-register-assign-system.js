@@ -972,7 +972,7 @@
   }
 
   /* ---------- 注文が届いた時：どの画面を見ていても知らせ、OKでレジ画面へ移動 ---------- */
-  var REGISTER_URL = "https://ishiinopasokon8610-afk.github.io/register-harureji/index_min.html#register";
+  var REGISTER_URL = "https://ishiinopasokon8610-afk.github.io/register-harureji/index.html#register";
 
   function showArrivalModal(callNo) {
     ensureStyle();

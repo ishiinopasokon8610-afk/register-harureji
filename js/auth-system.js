@@ -179,6 +179,10 @@ function openManagerAuthTarget(target) {
             // 認証を通った直後だけ、顧客情報の画面を開ける（screen-hash-navigation.js 側のガードと対）
             window.__customerMgmtAuthorized = true;
             showScreen('customer-mgmt-screen');
+        } else if (target === 'timecard-edit') {
+            // 画面はタイムカードのまま、修正画面を重ねて開く
+            renderTimecardTable();
+            openTimecardEditModal();
         } else if (target === 'history') {
             showScreen('history-screen');
             renderHistory();
@@ -379,6 +383,18 @@ function handleTimecardStamp(type = null) {
         else type = 'clockOut';
     }
 
+    // すでに記録がある打刻は上書きしない。店長認証のうえで、今の時刻を入れた修正画面を開く
+    if (record[type]) {
+        if (typeof playSound === 'function') playSound('error');
+        if (msgEl) {
+            msgEl.style.color = 'red';
+            msgEl.innerText = "すでに記録されています。再記録するには店長認証が必要です。";
+        }
+        input.value = '';
+        requestTimecardEdit({ date: record.date, clerkName: record.clerkName, field: type, time: timeStr });
+        return;
+    }
+
     let actionLabel = "";
     if (type === 'clockIn') {
         record.clockIn = timeStr;
@@ -452,7 +468,7 @@ function renderTimecardTable() {
     if (clearBtn) clearBtn.style.display = isManager ? 'inline-block' : 'none';
 
     if (records.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;">タイムカードの記録がありません</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;">タイムカードの記録がありません</td></tr>';
         return;
     }
 
@@ -467,9 +483,137 @@ function renderTimecardTable() {
             <td>${rec.breakEnd || '-'}</td>
             <td>${rec.clockOut || '-'}</td>
             <td style="font-weight:bold; color:#0066cc;">${duration}</td>
+            <td><button type="button" class="tc-edit-btn">✏️ 修正</button>${rec.editedAt ? '<div class="tc-edited">修正済み</div>' : ''}</td>
         `;
+        tr.querySelector('.tc-edit-btn').addEventListener('click', () => requestTimecardEdit({ date: rec.date, clerkName: rec.clerkName }));
         tbody.appendChild(tr);
     });
+}
+
+// ------------------------------------------
+// タイムカードの後からの修正・再記録（店長認証が必要）
+// ------------------------------------------
+const TIMECARD_FIELDS = [['clockIn', '出勤'], ['breakStart', '休憩開始'], ['breakEnd', '休憩終了'], ['clockOut', '退勤']];
+let pendingTimecardEdit = null;
+
+// req: { date, clerkName, field, time }（新しい日の追加は {}）
+function requestTimecardEdit(req) {
+    pendingTimecardEdit = req || {};
+    if (isManagerAuthorized()) {
+        openTimecardEditModal();
+    } else {
+        requestManagerAuth('timecard-edit');
+    }
+}
+
+function closeTimecardEditModal() {
+    const modal = document.getElementById('timecard-edit-modal');
+    if (modal) modal.remove();
+    pendingTimecardEdit = null;
+}
+
+function openTimecardEditModal() {
+    const req = pendingTimecardEdit;
+    if (!req || !isManagerAuthorized()) return;
+    const old = document.getElementById('timecard-edit-modal');
+    if (old) old.remove();
+
+    const rec = getTimecardData().find(r => r.date === req.date && r.clerkName === req.clerkName) || null;
+    const isNew = !rec;
+
+    const modal = document.createElement('div');
+    modal.id = 'timecard-edit-modal';
+    modal.className = 'modal-overlay';
+    modal.innerHTML =
+        '<div class="modal-box medium tc-edit-box">' +
+        '<h3 class="modal-title navy">' + (isNew ? 'タイムカードの追加' : 'タイムカードの修正') + '</h3>' +
+        '<label class="tc-edit-row"><span>日付</span><input type="date" id="tc-edit-date"></label>' +
+        '<label class="tc-edit-row"><span>担当者</span><select id="tc-edit-clerk"></select></label>' +
+        TIMECARD_FIELDS.map(([key, label]) =>
+            '<label class="tc-edit-row"><span>' + label + '</span><input type="time" id="tc-edit-' + key + '"></label>').join('') +
+        '<div id="tc-edit-error" class="tc-edit-error"></div>' +
+        '<div class="modal-btn-group">' +
+        '<button type="button" class="modal-btn cancel" id="tc-edit-cancel">キャンセル</button> ' +
+        '<button type="button" class="modal-btn primary" id="tc-edit-save">保存する</button>' +
+        '</div></div>';
+    document.body.appendChild(modal);
+    modal.style.display = 'flex';
+
+    const dateEl = document.getElementById('tc-edit-date');
+    const clerkEl = document.getElementById('tc-edit-clerk');
+    const pad = n => String(n).padStart(2, '0');
+    const toInput = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+    const day = (!isNew && parseTimecardRecordDate(rec)) || new Date();
+    dateEl.value = toInput(day);
+    dateEl.max = toInput(new Date());
+
+    const names = (typeof clerks !== 'undefined' ? clerks : []).map(c => c.name);
+    if (!isNew && names.indexOf(rec.clerkName) < 0) names.push(rec.clerkName);
+    names.forEach(name => {
+        const opt = document.createElement('option');
+        opt.value = name;
+        opt.textContent = name;
+        clerkEl.appendChild(opt);
+    });
+    if (!isNew) {
+        clerkEl.value = rec.clerkName;
+        dateEl.disabled = true;
+        clerkEl.disabled = true;
+        TIMECARD_FIELDS.forEach(([key]) => { document.getElementById('tc-edit-' + key).value = rec[key] || ''; });
+    }
+    if (req.field && req.time) document.getElementById('tc-edit-' + req.field).value = req.time;
+
+    document.getElementById('tc-edit-cancel').onclick = closeTimecardEditModal;
+    document.getElementById('tc-edit-save').onclick = () => saveTimecardEdit(rec);
+}
+
+function saveTimecardEdit(original) {
+    const errorEl = document.getElementById('tc-edit-error');
+    const fail = text => {
+        if (typeof playSound === 'function') playSound('error');
+        errorEl.innerText = text;
+    };
+    // 画面を開いたまま時間が経って、店長ロックがかかった場合は保存しない
+    if (!isManagerAuthorized()) return fail("店長認証が切れました。いったん閉じて、もう一度認証してください。");
+
+    const v = {};
+    TIMECARD_FIELDS.forEach(([key]) => { v[key] = document.getElementById('tc-edit-' + key).value || null; });
+    if (!v.clockIn) return fail("出勤の時刻を入力してください。");
+    if (v.breakEnd && !v.breakStart) return fail("休憩開始の時刻を入力してください。");
+
+    let date, clerkName;
+    if (original) {
+        date = original.date;
+        clerkName = original.clerkName;
+    } else {
+        const parts = document.getElementById('tc-edit-date').value.split('-').map(Number);
+        clerkName = document.getElementById('tc-edit-clerk').value;
+        if (parts.length !== 3 || !clerkName) return fail("日付と担当者を選んでください。");
+        const d = new Date(parts[0], parts[1] - 1, parts[2]);
+        if (d.getTime() > Date.now()) return fail("未来の日付は記録できません。");
+        date = d.toLocaleDateString('ja-JP');
+    }
+
+    const records = getTimecardData();
+    let record = records.find(r => r.date === date && r.clerkName === clerkName);
+    if (!original && record) return fail("その日の記録はすでにあります。一覧の「修正」から直してください。");
+    if (!record) {
+        record = { id: Date.now(), date: date, clerkName: clerkName };
+        records.unshift(record);
+        records.sort((a, b) => (new Date(b.date).getTime() || 0) - (new Date(a.date).getTime() || 0));
+    }
+    TIMECARD_FIELDS.forEach(([key]) => { record[key] = v[key]; });
+    record.editedAt = Date.now();
+
+    saveTimecardData(records);
+    closeTimecardEditModal();
+    renderTimecardTable();
+    const msgEl = document.getElementById('tc-status-msg');
+    if (msgEl) {
+        msgEl.style.color = 'green';
+        msgEl.innerText = `${clerkName} 様: ${date} の記録を保存しました。`;
+    }
+    if (typeof playSound === 'function') playSound('success');
 }
 
 function clearAllTimecards() {

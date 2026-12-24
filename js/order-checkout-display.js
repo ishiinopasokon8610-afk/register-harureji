@@ -280,19 +280,7 @@ function playNewOrderChime() {
 // 【調査用】鳴った理由を画面に少しの間だけ表示する（スマホでもコンソール無しで原因を確認できるように）。
 // 原因が分かったら、この関数の中身を空にしてよい。
 function showOrderChimeReasonToast(reason) {
-    try {
-        let el = document.getElementById('order-chime-reason-toast');
-        if (!el) {
-            el = document.createElement('div');
-            el.id = 'order-chime-reason-toast';
-            el.style.cssText = 'position:fixed;left:50%;bottom:70px;transform:translateX(-50%);z-index:100060;max-width:92vw;background:rgba(0,0,0,0.85);color:#fff;padding:8px 14px;border-radius:14px;font-size:12px;line-height:1.5;text-align:center;pointer-events:none;';
-            document.body.appendChild(el);
-        }
-        el.textContent = '🔔 注文チャイム：' + reason;
-        el.style.display = 'block';
-        clearTimeout(el.__t);
-        el.__t = setTimeout(() => { el.style.display = 'none'; }, 7000);
-    } catch (e) { /* 無視 */ }
+    // 調査用の表示は終了（レシートのボタンに重なるため何も出さない）
 }
 
 function notifyAndShowNewOrder(reason) {

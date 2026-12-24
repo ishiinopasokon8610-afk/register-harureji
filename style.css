@@ -27,8 +27,8 @@ body { font-family: 'Meiryo', sans-serif; margin: 0; padding: 0; background-colo
 #home-screen { align-items: center; text-align: center; position: relative; overflow-y: auto; }
 #home-screen::before,
 #home-screen::after { content: ""; margin: auto 0; }
-.home-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; max-width: 600px; width: 90%; margin: 0 auto; }
-.home-btn { background: linear-gradient(to bottom, #f5a045, #d66a15); color: white; border: 1px solid #b3550e; border-radius: 8px; padding: 20px; font-size: 20px; font-weight: bold; cursor: pointer; text-align: center; box-shadow: 0 4px 6px rgba(0,0,0,0.1); white-space: nowrap; }
+.home-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 15px; max-width: 600px; width: 90%; margin: 0 auto; }
+.home-btn { background: linear-gradient(to bottom, #f5a045, #d66a15); color: white; border: 1px solid #b3550e; border-radius: 8px; padding: 20px; font-size: 20px; font-weight: bold; cursor: pointer; text-align: center; box-shadow: 0 4px 6px rgba(0,0,0,0.1); white-space: normal; min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
 .home-btn:active { transform: translateY(2px); box-shadow: 0 2px 3px rgba(0,0,0,0.2); }
 .home-btn.large { grid-column: span 2; font-size: 24px; background: linear-gradient(to bottom, #4caf50, #388e3c); border-color: #2e7d32; }
 #home-screen .home-btn.large:nth-of-type(2) { background: linear-gradient(to bottom, #2196f3, #1565c0); border-color: #0d47a1; }
@@ -1603,7 +1603,7 @@ body.refund-mode,
     #customer-fraud-modal .fraud-btn-group { padding-top: 6px; }
 }
 
-/* ===== index_min.html のインライン style を移したもの（style.css の末尾に追加してください） ===== */
+/* ===== index.html のインライン style を移したもの（style.css の末尾に追加してください） ===== */
 .hs-001.hs-001 { position: absolute; top: 8px; left: 8px; z-index: 5; }
 .hs-002.hs-002 { font-size: 13px; line-height: 1.7; color: #b71c1c; }
 .hs-003.hs-003 { font-size: 11px; color: #555; }
@@ -1793,3 +1793,11 @@ body.refund-mode,
 html.hf-tp,html.hf-tp body{overflow:hidden!important}
 #custom-buttons-area .pbl-has-img .pbl-label small{display:inline-block!important;background:#fff!important;color:#c62828!important;font-weight:800!important;font-size:1.25em!important;padding:0 8px;border-radius:6px;margin-top:3px;opacity:1!important}
 #global-clock{cursor:pointer;pointer-events:auto!important;z-index:2147482000!important}
+
+/* ===== タイムカードの後から修正 ===== */
+.tc-edit-btn { padding: 6px 12px; font-size: 14px; font-weight: bold; color: #fff; background: #546e7a; border: none; border-radius: 6px; cursor: pointer; }
+.tc-edited { font-size: 11px; color: #e65100; margin-top: 2px; }
+.tc-edit-box { max-height: 92vh; overflow-y: auto; }
+.tc-edit-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 8px 0; font-weight: bold; }
+.tc-edit-row input, .tc-edit-row select { flex: 0 0 60%; min-width: 0; font-size: 18px; padding: 8px; box-sizing: border-box; }
+.tc-edit-error { color: #d32f2f; font-size: 14px; min-height: 1.4em; }
