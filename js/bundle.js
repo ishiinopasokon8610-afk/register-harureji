@@ -11954,7 +11954,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.101';
+const APP_VERSION = 'v3.0.102';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -14169,6 +14169,7 @@ haruBundle.add("manual-pdf-download-system.js", function () {
     'use strict';
     const PDF_URL = './haruregi-guide.pdf';
     const SAVE_NAME = 'haruレジ_機能ガイド.pdf';
+    const VIEW_URL = 'https://ishiinopasokon8610-afk.github.io/register-harureji/haruregi-guide.pdf';
     const DONE_KEY = 'harureji_manual_pdf_downloaded_v1';
     const NEVER_KEY = 'harureji_manual_pdf_never_ask_v1';
     const LATER_KEY = 'harureji_manual_pdf_later_v1';
@@ -14226,6 +14227,8 @@ haruBundle.add("manual-pdf-download-system.js", function () {
         #manual-pdf-prompt .mpd-later { margin-top: 10px; background: #eceff1; color: #37474f; font-size: 15px; padding: 10px 12px; }
         #manual-pdf-prompt .mpd-link { display: inline-block; margin-top: 10px; padding: 6px 8px; font-size: 12px; color: #78909c;
             background: none; border: none; text-decoration: underline; cursor: pointer; }
+        #manual-pdf-prompt .mpd-view { margin-top: 10px; background: #e8eaf6; color: #283593; border: 2px solid #7986cb; text-decoration: none; text-align: center; }
+        #manual-pdf-block .mpd-block-view { display: inline-block; margin-left: 8px; padding: 8px 14px; border: 2px solid #3949ab; border-radius: 6px; background: #fff; color: #283593; font-weight: 700; font-size: 15px; text-decoration: none; }
         #manual-pdf-prompt .mpd-msg { min-height: 20px; margin-top: 8px; font-size: 13px; font-weight: 700; color: #2e7d32; }
         #manual-pdf-prompt .mpd-msg.mpd-err { color: #c62828; }
         #manual-pdf-block .mpd-block-btn { background: #3949ab; color: #fff; padding: 10px 16px; border: none; border-radius: 6px; font-weight: 700; font-size: 15px; cursor: pointer; }
@@ -14258,6 +14261,7 @@ haruBundle.add("manual-pdf-download-system.js", function () {
             '<h2 class="mpd-title">使い方説明書をダウンロードしてください</h2>' +
             '<p class="mpd-desc">haruレジの使い方をまとめたPDFです。<br>この端末には、まだダウンロードされていません。</p>' +
             '<button type="button" class="mpd-btn mpd-main" id="mpd-download">📥 ダウンロードする</button>' +
+            '<a class="mpd-btn mpd-view" id="mpd-view" href="' + VIEW_URL + '" target="_blank" rel="noopener">👀 ダウンロードせずに見る</a>' +
             '<div class="mpd-msg" id="mpd-msg"></div>' +
             '<button type="button" class="mpd-btn mpd-later" id="mpd-later">あとで</button>' +
             '<button type="button" class="mpd-link" id="mpd-never">この端末では案内しない</button>' +
@@ -14280,6 +14284,11 @@ haruBundle.add("manual-pdf-download-system.js", function () {
                 msg.classList.add('mpd-err');
                 msg.textContent = 'ダウンロードできませんでした。通信を確かめて、もう一度押してください。';
             }
+        });
+        el.querySelector('#mpd-view').addEventListener('click', () => {
+            clickSound();
+            ssSet(LATER_KEY, '1');
+            hidePrompt();
         });
         el.querySelector('#mpd-later').addEventListener('click', () => {
             clickSound();
@@ -14347,8 +14356,9 @@ haruBundle.add("manual-pdf-download-system.js", function () {
         b.style.cssText = 'background:#e8eaf6;border:2px solid #7986cb;padding:15px;border-radius:6px;margin-bottom:15px';
         b.innerHTML =
             '<h3 class="migration-title" style="color:#283593">📖 使い方説明書（PDF）</h3>' +
-            '<p class="migration-desc">haruレジの使い方をまとめた説明書です。ボタンを押すと、この端末にPDFをダウンロードします。</p>' +
+            '<p class="migration-desc">haruレジの使い方をまとめた説明書です。ダウンロードするか、そのまま画面で見るかを選べます。</p>' +
             '<button type="button" class="mpd-block-btn" id="mpd-block-btn">📥 使い方説明書をダウンロード</button>' +
+            '<a class="mpd-block-view" href="' + VIEW_URL + '" target="_blank" rel="noopener">👀 ダウンロードせずに見る</a>' +
             '<div class="mpd-block-status" id="mpd-block-status"></div>';
         const first = scr.querySelector('.migration-block');
         if (first && first.parentNode === scr) scr.insertBefore(b, first); else scr.appendChild(b);
@@ -18031,8 +18041,11 @@ function performCloseBusiness(diff) {
             }
         }).then(canvas => {
             const link = document.createElement('a');
-            const todayStr = new Date().toISOString().slice(0, 10);
-            link.download = `精算レシート_${todayStr}.png`;
+            // 日付は端末の時間で作る
+            const now = new Date();
+            const p = n => String(n).padStart(2, '0');
+            const todayStr = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
+            link.download = `レジ締レシート_${todayStr}.png`;
             link.href = canvas.toDataURL('image/png');
             link.click();
         }).catch(err => {
@@ -21022,7 +21035,8 @@ function injectGenreGridSettingsButtonIntoActionSheet(rootId) {
     const root = document.getElementById(rootId);
     if (!root) return;
     if (root.querySelector('.tp-genre-grid-setting-action-btn')) return;
-    const list = root.querySelector('.tp-pin-modal > div');
+    const firstBtn = root.querySelector('.tp-pin-modal > div > button');
+    const list = firstBtn && firstBtn.parentElement;
     if (!list) return;
     const btn = document.createElement('button');
     btn.className = 'tp-btn tp-primary tp-genre-grid-setting-action-btn';
@@ -21036,7 +21050,7 @@ function injectGenreGridSettingsButtonIntoActionSheet(rootId) {
         }
         openTpGenreGridSettingModal();
     };
-    list.appendChild(btn);
+    list.insertBefore(btn, firstBtn);
 }
 (function hookStaffActionSheetForGenreGridButton() {
     function tryHook() {
@@ -26136,5 +26150,161 @@ haruBundle.add("google-drive-sync-prompt-system.js", function () {
 
     // 他の同期の部品が準備できるまで少し待つ
     window.addEventListener('load', function () { setTimeout(start, 1500); });
+})();
+});
+/* ===================== touch-quiet-scroll-price-system.js ===================== */
+haruBundle.add("touch-quiet-scroll-price-system.js", function () {
+// touch-quiet-scroll-price-system.js
+// 本体は書き換えず、後から機能を足す「フック方式」のファイルです。
+//  ① タッチパネル表示中は通知やほかの表示を出さない
+//  ② スクロールできる画面の右下に「↓下があります」
+//  ③ タッチパネルでお会計した後、日本語以外なら日本語に戻す
+//  ④ バーコード欄の「金額1234123aq税率」で「商品」を追加（金額は税抜き。例：5001234123aq8）
+(function () {
+    'use strict';
+
+    function panel() {
+        var el = document.getElementById('touch-panel-overlay');
+        return el && el.getClientRects().length ? el : null;
+    }
+
+    /* ---------- ① タッチパネル中は静かにする ---------- */
+    var style = document.createElement('style');
+    style.textContent =
+        '[data-tpq-hide]{display:none !important;}' +
+        '#scroll-more-hint{position:fixed;right:10px;bottom:46px;z-index:2147483000;display:none;' +
+        'background:rgba(0,0,0,.65);color:#fff;font-size:12px;font-weight:bold;padding:4px 10px;' +
+        'border-radius:999px;pointer-events:none;}';
+    document.head.appendChild(style);
+
+    // タッチパネル中でも必要な画面（年齢確認・言語・店長認証・確認ダイアログなど）
+    var KEEP = /^(touch-panel|tp-|customer-age|language-menu|manager-auth|custom-|page-save|google_translate|scroll-more-hint|screen-loading)/;
+
+    function needed(el) {
+        if (/^(SCRIPT|STYLE|LINK|IFRAME)$/.test(el.tagName)) return true;
+        if (KEEP.test(el.id || '')) return true;
+        var cls = typeof el.className === 'string' ? el.className : '';
+        return /(^|\s)(tp-|skiptranslate)/.test(cls) || el.classList.contains('screen');
+    }
+
+    function applyQuiet() {
+        var on = !!panel();
+        Array.prototype.forEach.call(document.body.children, function (el) {
+            if (on && !needed(el)) el.setAttribute('data-tpq-hide', '');
+            else if (el.hasAttribute('data-tpq-hide')) el.removeAttribute('data-tpq-hide');
+        });
+    }
+    new MutationObserver(applyQuiet).observe(document.body, { childList: true });
+
+    // パソコン・スマホの通知（OSの通知）も止める
+    ['fireDesktopNotification', 'fireUrgentNotification'].forEach(function (name) {
+        var original = window[name];
+        if (typeof original !== 'function') return;
+        window[name] = function () {
+            if (panel()) return;
+            return original.apply(this, arguments);
+        };
+    });
+    if (window.ServiceWorkerRegistration && ServiceWorkerRegistration.prototype.showNotification) {
+        var show = ServiceWorkerRegistration.prototype.showNotification;
+        ServiceWorkerRegistration.prototype.showNotification = function () {
+            if (panel()) return Promise.resolve();
+            return show.apply(this, arguments);
+        };
+    }
+
+    /* ---------- ② ↓下があります ---------- */
+    var hint = document.createElement('div');
+    hint.id = 'scroll-more-hint';
+    hint.textContent = '↓下があります';
+    document.body.appendChild(hint);
+
+    function hasMoreBelow() {
+        var w = window.innerWidth, h = window.innerHeight;
+        // 画面の何か所かを調べて、そこにある「スクロールできる箱」を探す
+        var points = [[w / 2, h / 2], [w / 2, h * 0.75], [w * 0.25, h / 2], [w * 0.75, h / 2]];
+        for (var i = 0; i < points.length; i++) {
+            var el = document.elementFromPoint(points[i][0], points[i][1]);
+            while (el && el !== document.body && el !== document.documentElement) {
+                if (el.scrollHeight - el.clientHeight > 24 && el.clientHeight > 150 &&
+                    /(auto|scroll)/.test(getComputedStyle(el).overflowY)) {
+                    return el.scrollTop + el.clientHeight < el.scrollHeight - 12;
+                }
+                el = el.parentElement;
+            }
+        }
+        // ポップアップや全画面の表示の上では、後ろのページは数えない
+        var top = document.elementFromPoint(w / 2, h / 2);
+        for (var e = top; e && e !== document.body; e = e.parentElement) {
+            if (getComputedStyle(e).position === 'fixed') return false;
+        }
+        var page = document.scrollingElement;
+        return page.scrollHeight - page.scrollTop - window.innerHeight > 24;
+    }
+
+    function updateHint() {
+        hint.style.display = hasMoreBelow() ? 'block' : 'none';
+    }
+    document.addEventListener('scroll', updateHint, true);
+    window.addEventListener('resize', updateHint);
+    setInterval(function () { applyQuiet(); updateHint(); }, 500);
+
+    /* ---------- ③ お会計の後は日本語に戻す ---------- */
+    var billAskedAt = 0;
+
+    function isForeign() {
+        var saved = null;
+        try { saved = localStorage.getItem('pos_ui_language'); } catch (e) { /* 無視 */ }
+        return (saved && saved !== 'ja') ||
+            /translated-(ltr|rtl)/.test(document.documentElement.className);
+    }
+
+    document.addEventListener('click', function (e) {
+        if (!e.target.closest || !e.target.closest('#touch-panel-overlay, .tp-pin-modal, [class*="tp-"]')) return;
+        if (e.target.closest('.tp-bill')) { billAskedAt = Date.now(); return; }
+        if (e.target.closest('.tp-cancel')) { billAskedAt = 0; return; }
+        // 「はい、お会計する」を押した時
+        if (billAskedAt && e.target.closest('.tp-confirm') && Date.now() - billAskedAt < 120000) {
+            billAskedAt = 0;
+            // お会計の保存が終わるのを少し待ってから戻す
+            setTimeout(function () {
+                if (isForeign() && typeof window.restoreOriginalLanguage === 'function') {
+                    window.restoreOriginalLanguage();
+                }
+            }, 2500);
+        }
+    }, true);
+
+    /* ---------- ④ 金額1234123aq税率 で「商品」を追加（税率は0〜99。省くと10） ---------- */
+    var CODE = /^(?:やりたい価格)?\s*(\d{1,7})1234123aq(\d{1,2})?$/i;
+
+    function trySpecial() {
+        var input = document.getElementById('jan-input');
+        if (!input) return false;
+        var m = input.value.normalize('NFKC').trim().match(CODE);
+        if (!m || typeof window.addToCart !== 'function') return false;
+        var price = Number(m[1]);
+        if (!price) return false;
+        input.value = '';
+        var rate = m[2] === undefined ? 10 : Number(m[2]);
+        // この入力の金額は、いつも「税抜き」として扱う（商品価格の税込み／税抜き設定には関係しない）。
+        // 設定が「税抜き」の時は addToCart 側で税が足されるので、ここでは足さない（二重に足さないため）。
+        var addsTaxLater = typeof window.isTaxExclusivePricingEnabled === 'function' && window.isTaxExclusivePricingEnabled();
+        if (!addsTaxLater) price = Math.round(price * (100 + rate) / 100);
+        window.addToCart('商品', price, rate, 'その他商品');
+        return true;
+    }
+
+    function stop(e) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+    }
+    window.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' && !e.isComposing && e.target && e.target.id === 'jan-input' && trySpecial()) stop(e);
+    }, true);
+    window.addEventListener('click', function (e) {
+        var b = e.target.closest && e.target.closest('#register-screen button');
+        if (b && b.textContent.trim() === '確定' && trySpecial()) stop(e);
+    }, true);
 })();
 });

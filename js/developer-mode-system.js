@@ -510,6 +510,16 @@
         try { if (typeof playSound === 'function') playSound('success'); } catch (e) { /* 無視 */ }
         closeDeveloperMode();
 
+        // スマホで長い項目名があると表が横にはみ出すので、幅を固定して折り返す
+        if (!document.getElementById('dev-mode-table-fit')) {
+            var fit = document.createElement('style');
+            fit.id = 'dev-mode-table-fit';
+            fit.textContent = '.dev-mode-box .dev-mode-table { width: 100% !important; table-layout: fixed !important; }'
+                + '.dev-mode-box .dev-mode-table th { width: 62% !important; white-space: normal !important; overflow-wrap: anywhere !important; }'
+                + '.dev-mode-box .dev-mode-table td { width: 38% !important; white-space: normal !important; overflow-wrap: anywhere !important; }';
+            document.head.appendChild(fit);
+        }
+
         var overlay = document.createElement('div');
         overlay.id = OVERLAY_ID;
         overlay.className = 'modal-overlay dev-mode-overlay';

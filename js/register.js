@@ -896,6 +896,7 @@ function updateReceipt() {
     let total10 = 0; 
     let total0 = 0;
     let totalQty = 0;
+    const otherRates = {}; // 8%・10%・免税以外の税率（税率 → 税込の合計）
 
     cart.forEach((item, idx) => {
         const subTotal = item.price * item.qty;
@@ -906,6 +907,8 @@ function updateReceipt() {
             total8 += subTotal;
         } else if (item.taxRate === 0) {
             total0 += subTotal;
+        } else if (typeof item.taxRate === 'number' && item.taxRate !== 10) {
+            otherRates[item.taxRate] = (otherRates[item.taxRate] || 0) + subTotal;
         } else {
             total10 += subTotal;
         }
@@ -946,6 +949,11 @@ function updateReceipt() {
         if (total10 !== 0) {
             summaryHTML += `<div style="display:flex; justify-content:space-between; margin-top:2px;"><span>消費税等(税抜10%)</span><span>¥${excl10.toLocaleString()}</span></div>`;
         }
+        Object.keys(otherRates).forEach(rate => {
+            const tax = Math.floor(otherRates[rate] * rate / (100 + Number(rate)));
+            summaryHTML += `<div style="display:flex; justify-content:space-between;"><span>小計(税抜${rate}%)</span><span>¥${(otherRates[rate] - tax).toLocaleString()}</span></div>`;
+            summaryHTML += `<div style="display:flex; justify-content:space-between;"><span>消費税等(${rate}%)</span><span>¥${tax.toLocaleString()}</span></div>`;
+        });
         if (total0 !== 0) {
             summaryHTML += `<div style="display:flex; justify-content:space-between; margin-top:2px; color:#00838f;"><span>免税対象</span><span>¥${total0.toLocaleString()}</span></div>`;
         }
@@ -1548,6 +1556,7 @@ function generateReceiptHTML(includeInvoice = false, clientName = "上様") {
     let total10 = 0; 
     let total0 = 0;
     let totalQty = 0;
+    const otherRates = {}; // 8%・10%・免税以外の税率（税率 → 税込の合計）
 
     let html = `
         <div style="text-align: center; font-weight: bold; margin-bottom: 8px;">【 お会計レシート 】</div>
@@ -1570,6 +1579,8 @@ function generateReceiptHTML(includeInvoice = false, clientName = "上様") {
             total8 += subTotal;
         } else if (item.taxRate === 0) {
             total0 += subTotal;
+        } else if (typeof item.taxRate === 'number' && item.taxRate !== 10) {
+            otherRates[item.taxRate] = (otherRates[item.taxRate] || 0) + subTotal;
         } else {
             total10 += subTotal;
         }
@@ -1593,6 +1604,11 @@ function generateReceiptHTML(includeInvoice = false, clientName = "上様") {
         html += `<div style="display: flex; justify-content: space-between;"><span>小計(税抜10%)</span><span>¥${excl10.toLocaleString()}</span></div>`;
         html += `<div style="display: flex; justify-content: space-between;"><span>消費税等(10%)</span><span>¥${tax10.toLocaleString()}</span></div>`;
     }
+    Object.keys(otherRates).forEach(rate => {
+        const tax = Math.floor(otherRates[rate] * rate / (100 + Number(rate)));
+        html += `<div style="display: flex; justify-content: space-between;"><span>小計(税抜${rate}%)</span><span>¥${(otherRates[rate] - tax).toLocaleString()}</span></div>`;
+        html += `<div style="display: flex; justify-content: space-between;"><span>消費税等(${rate}%)</span><span>¥${tax.toLocaleString()}</span></div>`;
+    });
     if (total0 !== 0) {
         html += `<div style="display: flex; justify-content: space-between; color:#00838f;"><span>免税対象</span><span>¥${total0.toLocaleString()}</span></div>`;
     }
@@ -1618,6 +1634,11 @@ function generateReceiptHTML(includeInvoice = false, clientName = "上様") {
         html += `<div style="display: flex; justify-content: space-between; font-size:12px; margin-top:2px;"><span>10%対象</span><span>¥${total10.toLocaleString()}</span></div>`;
         html += `<div style="display: flex; justify-content: space-between; font-size:12px; color:#555;"><span>(内消費税等</span><span>¥${tax10.toLocaleString()})</span></div>`;
     }
+    Object.keys(otherRates).forEach(rate => {
+        const tax = Math.floor(otherRates[rate] * rate / (100 + Number(rate)));
+        html += `<div style="display: flex; justify-content: space-between; font-size:12px; margin-top:2px;"><span>${rate}%対象</span><span>¥${otherRates[rate].toLocaleString()}</span></div>`;
+        html += `<div style="display: flex; justify-content: space-between; font-size:12px; color:#555;"><span>(内消費税等</span><span>¥${tax.toLocaleString()})</span></div>`;
+    });
     if (total0 !== 0) {
         html += `<div style="display: flex; justify-content: space-between; font-size:12px; margin-top:2px; color:#00838f;"><span>免税対象</span><span>¥${total0.toLocaleString()}</span></div>`;
     }

@@ -810,6 +810,16 @@
         b.style.cssText = 'position:absolute;bottom:30px;left:30px;padding:15px 24px;font-size:18px;font-weight:700;background:#2e7d32;color:#fff;border:none;border-radius:8px;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,.4)';
         b.onclick = () => openModal();
         ov.appendChild(b);
+        // スマホでは2つのボタンを縦に並べる（右下の時計とも重ならない高さにする）
+        const st = document.createElement('style');
+        st.textContent = '@media (max-width: 600px) {'
+            + '#business-closed-overlay h1 { font-size: 8vw !important; }'
+            + '#business-closed-overlay p { padding: 0 16px; }'
+            + '#business-closed-overlay button.hs-096, #drs-overlay-btn { left: 16px !important; right: 16px !important; }'
+            + '#business-closed-overlay button.hs-096 { bottom: calc(64px + env(safe-area-inset-bottom, 0px)) !important; }'
+            + '#drs-overlay-btn { bottom: calc(136px + env(safe-area-inset-bottom, 0px)) !important; }'
+            + '}';
+        document.head.appendChild(st);
         return true;
     }
 
