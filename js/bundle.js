@@ -4130,40 +4130,35 @@ function closeLanguageMenu() {
     if (modal) modal.style.display = 'none';
 }
 function restoreOriginalLanguage() {
-    try { localStorage.setItem('pos_ui_language', 'ja'); } catch (e) {}
+    let saved = null;
+    try { saved = localStorage.getItem('pos_ui_language'); localStorage.setItem('pos_ui_language', 'ja'); } catch (e) {}
     closeLanguageMenu();
-    const isTranslated = document.documentElement.classList.contains('translated-ltr') ||
-        document.documentElement.classList.contains('translated-rtl') ||
+    const hadForeign = (saved && saved !== 'ja') ||
+        /\btranslated-(ltr|rtl)\b/.test(document.documentElement.className) ||
         /(^|;\s*)googtrans=\/[^;]+/.test(document.cookie);
-    if (!isTranslated) return;
-    try {
-        const frames = document.querySelectorAll('iframe.goog-te-banner-frame, iframe[id^="goog-te-banner"], iframe[class*="goog-te-banner"]');
-        for (const f of frames) {
-            const doc = f.contentDocument || (f.contentWindow && f.contentWindow.document);
-            const btn = doc && doc.querySelector('button[id$="restore"], a[id$="restore"], [id*="restore"]');
-            if (btn) {
-                btn.click();
-                setTimeout(() => {
-                    if (document.documentElement.classList.contains('translated-ltr') ||
-                        document.documentElement.classList.contains('translated-rtl')) {
-                        clearGoogleTranslateCookieAndReload();
-                    }
-                }, 800);
-                return;
-            }
-        }
-    } catch (e) {}
+    if (!hadForeign) return;
+    // Google翻訳の戻すボタンは画面の作りが変わると押せないので、翻訳の記録を消して読み直す
     clearGoogleTranslateCookieAndReload();
 }
 function clearGoogleTranslateCookieAndReload() {
-    const host = location.hostname;
-    const parts = host.split('.');
-    const domains = ['', host, '.' + host];
-    if (parts.length > 2) domains.push('.' + parts.slice(-2).join('.'));
-    domains.forEach((d) => {
-        const dom = d ? '; domain=' + d : '';
-        document.cookie = 'googtrans=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/' + dom;
+    const parts = location.hostname.split('.');
+    const domains = ['', location.hostname];
+    for (let i = 0; i < parts.length - 1; i++) domains.push('.' + parts.slice(i).join('.'));
+    // 保存場所（path）が違う記録も残らないように、今のページの階層を全部消す
+    const paths = ['/'];
+    let path = '';
+    location.pathname.split('/').filter(Boolean).forEach((seg) => {
+        path += '/' + seg;
+        paths.push(path, path + '/');
     });
+    domains.forEach((d) => {
+        paths.forEach((pt) => {
+            document.cookie = 'googtrans=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=' + pt + (d ? '; domain=' + d : '');
+        });
+    });
+    if (location.hash.indexOf('googtrans') >= 0) {
+        history.replaceState(null, '', location.pathname + location.search);
+    }
     location.reload();
 }
 function setAppLanguage(langCode) {
@@ -11954,7 +11949,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.102';
+const APP_VERSION = 'v3.0.103';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -26219,7 +26214,30 @@ haruBundle.add("touch-quiet-scroll-price-system.js", function () {
     hint.textContent = '↓下があります';
     document.body.appendChild(hint);
 
+    // タッチパネルは、画面の決まった場所だけを調べると見落とすので、
+    // 今見えている「下にスクロールできる箱」を全部調べる
+    function panelHasMoreBelow() {
+        var list = document.body.getElementsByTagName('*');
+        for (var i = 0; i < list.length; i++) {
+            var el = list[i];
+            if (el.clientHeight < 40 || el.scrollHeight - el.clientHeight <= 8) continue;
+            if (el.scrollTop + el.clientHeight >= el.scrollHeight - 4) continue;
+            if (!/(auto|scroll)/.test(getComputedStyle(el).overflowY)) continue;
+            // ほかの画面の後ろに隠れている箱は数えない
+            var r = el.getBoundingClientRect();
+            var shown = [0.2, 0.5, 0.8].some(function (y) {
+                return [0.1, 0.5, 0.9].some(function (x) {
+                    var hit = document.elementFromPoint(r.left + r.width * x, r.top + r.height * y);
+                    return !!hit && el.contains(hit);
+                });
+            });
+            if (shown) return true;
+        }
+        return false;
+    }
+
     function hasMoreBelow() {
+        if (panel()) return panelHasMoreBelow();
         var w = window.innerWidth, h = window.innerHeight;
         // 画面の何か所かを調べて、そこにある「スクロールできる箱」を探す
         var points = [[w / 2, h / 2], [w / 2, h * 0.75], [w * 0.25, h / 2], [w * 0.75, h / 2]];
@@ -26259,9 +26277,40 @@ haruBundle.add("touch-quiet-scroll-price-system.js", function () {
             /translated-(ltr|rtl)/.test(document.documentElement.className);
     }
 
+    var REOPEN_KEY = 'tpq_reopen_bill';
+
+    // 日本語に戻った後（ページが読み直された場合も）、お会計の確認画面を出す
+    function reopenBill() {
+        var tries = 0;
+        var timer = setInterval(function () {
+            var at = 0;
+            try { at = Number(sessionStorage.getItem(REOPEN_KEY)); } catch (e) { /* 無視 */ }
+            if (!at || Date.now() - at > 30000 || ++tries > 60) { clearInterval(timer); return; }
+            if (isForeign() || !panel() || !document.querySelector('.tp-bill') ||
+                typeof window.requestCheckoutFromTouchPanel !== 'function') return;
+            clearInterval(timer);
+            try { sessionStorage.removeItem(REOPEN_KEY); } catch (e) { /* 無視 */ }
+            billAskedAt = Date.now();
+            window.requestCheckoutFromTouchPanel();
+        }, 500);
+    }
+    reopenBill();
+
     document.addEventListener('click', function (e) {
         if (!e.target.closest || !e.target.closest('#touch-panel-overlay, .tp-pin-modal, [class*="tp-"]')) return;
-        if (e.target.closest('.tp-bill')) { billAskedAt = Date.now(); return; }
+        if (e.target.closest('.tp-bill')) {
+            if (isForeign() && typeof window.restoreOriginalLanguage === 'function') {
+                // 外国語の確認画面は出さず、日本語に戻してから確認画面を出し直す
+                e.preventDefault();
+                e.stopPropagation();
+                try { sessionStorage.setItem(REOPEN_KEY, String(Date.now())); } catch (err) { /* 無視 */ }
+                window.restoreOriginalLanguage();
+                reopenBill();
+                return;
+            }
+            billAskedAt = Date.now();
+            return;
+        }
         if (e.target.closest('.tp-cancel')) { billAskedAt = 0; return; }
         // 「はい、お会計する」を押した時
         if (billAskedAt && e.target.closest('.tp-confirm') && Date.now() - billAskedAt < 120000) {

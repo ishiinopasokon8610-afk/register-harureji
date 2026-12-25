@@ -10,7 +10,7 @@
 // v136: 同じ場所のファイルは、ネットがある時は必ず最新を取る
 // v111: JSファイルを js/ フォルダへ整理
 // ==========================================
-const CACHE_VERSION = 'v148';
+const CACHE_VERSION = 'v149';
 const CACHE_NAME = `register-cache-${CACHE_VERSION}`;
 
 // 最初に必ず保存しておくページ・ファイル
