@@ -13,6 +13,36 @@ window.haruBundle = (function () {
     }
   };
 })();
+/* ===================== device-local-keys（この端末だけの設定は同期しない） ===================== */
+// 言語と「タッチパネルを開いている」などの状態は端末ごと。メニューの設定だけは共有する。
+window.haruIsDeviceLocalKey = function (key) {
+  if (key === 'pos_ui_language') return true;
+  if (!/touch|kiosk|^pos_tp_/i.test(key)) return false;
+  return !/^pos_touch_panel_(bg_url|reco_jans|promo_text|genre_bg|genre_grid_settings|hidden_jans|kiosk_pin|img_|desc_|variations_)/.test(key);
+};
+// 日報は上書きせず、全端末・全担当者の分を合わせる
+window.haruMergeDailyReports = function (a, b) {
+  var parse = function (s) { try { var o = JSON.parse(s || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } };
+  var x = parse(a), y = parse(b), out = {};
+  Object.keys(Object.assign({}, x, y)).sort().forEach(function (date) {
+    var staff = {};
+    [x[date], y[date]].forEach(function (day) {
+      if (!day) return;
+      var list = Object.assign({}, day.byStaff);
+      if (!day.byStaff) list[day.closedBy || '担当なし'] = day;
+      Object.keys(list).forEach(function (n) {
+        if (!staff[n] || String(list[n].closedAt || '') > String(staff[n].closedAt || '')) staff[n] = list[n];
+      });
+    });
+    var names = Object.keys(staff).sort(), sorted = {}, latest = null;
+    names.forEach(function (n) {
+      sorted[n] = staff[n];
+      if (!latest || String(staff[n].closedAt || '') > String(latest.closedAt || '')) latest = staff[n];
+    });
+    if (latest) out[date] = Object.assign({}, latest, { byStaff: sorted });
+  });
+  return JSON.stringify(out);
+};
 /* ===================== state.js ===================== */
 haruBundle.add("state.js", function () {
 let clerks = JSON.parse(localStorage.getItem('pos_clerks')) || [{id:1, name:'店長', kana: 'テンチョウ', barcode: '1', age: 30, voiceEnabled: true}];
@@ -4381,6 +4411,7 @@ const SETTINGS_SYNC_EXCLUDED_PREFIXES = [
 ];
 function isSettingsSyncTarget(key) {
     if (!key || !key.startsWith(SETTINGS_SYNC_PREFIX)) return false;
+    if (window.haruIsDeviceLocalKey(key)) return false;
     if (SETTINGS_SYNC_ALREADY_SYNCED_KEYS.includes(key)) return false;
     if (SETTINGS_SYNC_EXCLUDED_KEYS.includes(key)) return false;
     if (SETTINGS_SYNC_EXCLUDED_PREFIXES.some(prefix => key.startsWith(prefix))) return false;
@@ -4511,6 +4542,15 @@ setInterval(pollAndBroadcastSettingsChanges, 2000);
                 const { key, value, updatedAt, senderId } = msg.data;
                 if (!key || !isSettingsSyncTarget(key)) return;
                 if (senderId && typeof SYNC_DEVICE_ID !== 'undefined' && senderId === SYNC_DEVICE_ID) return;
+                if (key === 'pos_daily_reports' && value) {
+                    const merged = window.haruMergeDailyReports(localStorage.getItem(key), value);
+                    localStorage.setItem(key, merged);
+                    // 相手に無い分があれば、次の確認でこちらから送り返される
+                    if (lastKnownSettingsValues) lastKnownSettingsValues.set(key, merged === window.haruMergeDailyReports(value, null) ? merged : value);
+                    scheduleSyncedScreenRefresh(key);
+                    if (typeof window.haruPosBackupNow === 'function') window.haruPosBackupNow();
+                    return;
+                }
                 const meta = getSettingsSyncMeta();
                 const localUpdatedAt = meta[key] || 0;
                 if (!updatedAt || updatedAt <= localUpdatedAt) return;
@@ -11043,6 +11083,7 @@ const EXTRA_BACKUP_FORCE_INCLUDE_KEYS = [
 ];
 function isExcludedFromExtraBackup(key) {
     if (EXTRA_BACKUP_FORCE_INCLUDE_KEYS.includes(key)) return false;
+    if (window.haruIsDeviceLocalKey(key)) return true;
     if (EXTRA_BACKUP_EXCLUDED_KEYS.includes(key)) return true;
     if (EXTRA_BACKUP_EXCLUDED_PATTERNS.some(re => re.test(key))) return true;
     return EXTRA_BACKUP_EXCLUDED_PREFIXES.some(prefix => key.startsWith(prefix));
@@ -11097,7 +11138,8 @@ function isAllowedExtraBackupKey(key) {
                         if (!isAllowedExtraBackupKey(key)) return;
                         const v = dataObj.extraSettings[key];
                         if (v !== undefined && v !== null) {
-                            localStorage.setItem(key, v);
+                            localStorage.setItem(key, key === 'pos_daily_reports'
+                                ? window.haruMergeDailyReports(localStorage.getItem(key), v) : v);
                         }
                     });
                     if (typeof syncTaxExclusivePricingCheckbox === 'function') syncTaxExclusivePricingCheckbox();
@@ -11949,7 +11991,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.106';
+const APP_VERSION = 'v3.0.107';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -18037,6 +18079,11 @@ function performCloseBusiness(diff) {
                     if (lb) { lb.style.fontSize = '20px'; lb.style.fontWeight = '700'; lb.style.whiteSpace = 'nowrap'; lb.style.width = 'auto'; }
                 });
                 c.querySelectorAll('button, .back-btn').forEach(b => { b.style.display = 'none'; });
+                // 誰がログインしている時に精算終了したかを、画像の一番上に残す
+                const who = doc.createElement('div');
+                who.textContent = `精算終了：${new Date().toLocaleString('ja-JP')}　担当：${(typeof activeClerkName !== 'undefined' && activeClerkName) || '不明'}`;
+                who.style.cssText = 'font-size:22px;font-weight:700;color:#111;margin:0 0 12px;';
+                c.insertBefore(who, c.firstChild);
                 c.querySelectorAll('[id$="-display"], .cash-row-subtotal').forEach(el => {
                     el.style.lineHeight = '1.5';
                     el.style.paddingTop = '2px';

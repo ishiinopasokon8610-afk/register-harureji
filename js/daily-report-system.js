@@ -307,7 +307,9 @@
     }
     function saveReport(r) {
         const all = loadReports();
-        all[r.date] = r;
+        // 同じ日でも、担当者ごとに1件ずつ残す
+        all[r.date] = JSON.parse(window.haruMergeDailyReports(
+            JSON.stringify({ [r.date]: all[r.date] || undefined }), JSON.stringify({ [r.date]: r })))[r.date];
         let ks = Object.keys(all).sort();
         while (ks.length > KEEP_DAYS) delete all[ks.shift()];
         for (;;) {
@@ -319,8 +321,11 @@
             }
         }
     }
-    function reportFor(key) {
-        const saved = loadReports()[key];
+    function reportFor(value) {
+        const i = value.indexOf('|');
+        const key = i < 0 ? value : value.slice(0, i);
+        const day = loadReports()[key];
+        const saved = (i >= 0 && day && day.byStaff && day.byStaff[value.slice(i + 1)]) || day;
         if (saved) return saved;
         const isToday = key === dateKeyOf(new Date());
         return buildReport(key, { rebuilt: true, startCash: isToday ? (parseInt(localStorage.getItem('pos_start_cash'), 10) || 0) : null });
@@ -410,6 +415,7 @@
         if (which === 'all' || which === 'terminal') {
             push('■決済端末 日計（レジ側の集計）');
             push('日付', dateLabel(r.date));
+            push('担当', r.closedBy || '');
             push('区分', '決済方法', 'ブランド', '売上件数', '売上金額', '返金件数', '返金金額', '差引金額', '端末日計金額（入力）', '差額（端末－レジ）');
             r.terminal.forEach(t => push(t.kind, t.name, t.brand, t.count, t.amount, t.retCount, t.retAmount, t.net,
                 nz(t.terminalAmount), t.terminalAmount === null ? '' : t.terminalAmount - t.net));
@@ -418,6 +424,7 @@
         if (which === 'all' || which === 'items') {
             push('■部門別売上');
             push('日付', dateLabel(r.date));
+            push('担当', r.closedBy || '');
             push('部門', '数量', '金額（税込）');
             r.genres.forEach(g => push(g.genre, g.qty, g.amount));
             blank();
@@ -793,7 +800,14 @@
         buildModal();
         const ds = availableDates();
         const sel = document.getElementById('drs-date');
-        sel.innerHTML = ds.map(d => '<option value="' + d.key + '">' + esc(dateLabel(d.key)) + (d.saved ? '　（終了時の記録あり）' : '　（履歴から再集計）') + '</option>').join('');
+        const reports = loadReports();
+        const option = (value, text) => '<option value="' + esc(value) + '">' + esc(text) + '</option>';
+        sel.innerHTML = ds.map(d => {
+            const day = reports[d.key];
+            if (!d.saved || !day) return option(d.key, dateLabel(d.key) + '　（履歴から再集計）');
+            const staff = day.byStaff || { [day.closedBy || '担当なし']: day };
+            return Object.keys(staff).map(n => option(d.key + '|' + n, dateLabel(d.key) + '　（終了時の記録）　担当 ' + n)).join('');
+        }).join('');
         document.getElementById('drs-modal').style.display = 'flex';
         renderView();
     }
