@@ -11949,7 +11949,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.103';
+const APP_VERSION = 'v3.0.104';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -26169,11 +26169,14 @@ haruBundle.add("touch-quiet-scroll-price-system.js", function () {
         '[data-tpq-hide]{display:none !important;}' +
         '#scroll-more-hint{position:fixed;right:10px;bottom:46px;z-index:2147483000;display:none;' +
         'background:rgba(0,0,0,.65);color:#fff;font-size:12px;font-weight:bold;padding:4px 10px;' +
-        'border-radius:999px;pointer-events:none;}';
+        'border-radius:999px;pointer-events:none;}' +
+        // 業務終了の画面は、タッチパネルより手前に出す（お客様が押さないよう、ボタンは隠す）
+        'html.tpq-panel #business-closed-overlay{position:fixed !important;inset:0;z-index:2147483100 !important;}' +
+        'html.tpq-panel #business-closed-overlay button{display:none !important;}';
     document.head.appendChild(style);
 
     // タッチパネル中でも必要な画面（年齢確認・言語・店長認証・確認ダイアログなど）
-    var KEEP = /^(touch-panel|tp-|customer-age|language-menu|manager-auth|custom-|page-save|google_translate|scroll-more-hint|screen-loading)/;
+    var KEEP = /^(business-closed|touch-panel|tp-|customer-age|language-menu|manager-auth|custom-|page-save|google_translate|scroll-more-hint|screen-loading)/;
 
     function needed(el) {
         if (/^(SCRIPT|STYLE|LINK|IFRAME)$/.test(el.tagName)) return true;
@@ -26184,6 +26187,8 @@ haruBundle.add("touch-quiet-scroll-price-system.js", function () {
 
     function applyQuiet() {
         var on = !!panel();
+        var root = document.documentElement;
+        if (root.classList.contains('tpq-panel') !== on) root.classList.toggle('tpq-panel', on);
         Array.prototype.forEach.call(document.body.children, function (el) {
             if (on && !needed(el)) el.setAttribute('data-tpq-hide', '');
             else if (el.hasAttribute('data-tpq-hide')) el.removeAttribute('data-tpq-hide');
@@ -26268,7 +26273,6 @@ haruBundle.add("touch-quiet-scroll-price-system.js", function () {
     setInterval(function () { applyQuiet(); updateHint(); }, 500);
 
     /* ---------- ③ お会計の後は日本語に戻す ---------- */
-    var billAskedAt = 0;
 
     function isForeign() {
         var saved = null;
@@ -26290,11 +26294,21 @@ haruBundle.add("touch-quiet-scroll-price-system.js", function () {
                 typeof window.requestCheckoutFromTouchPanel !== 'function') return;
             clearInterval(timer);
             try { sessionStorage.removeItem(REOPEN_KEY); } catch (e) { /* 無視 */ }
-            billAskedAt = Date.now();
             window.requestCheckoutFromTouchPanel();
         }, 500);
     }
     reopenBill();
+
+    // 「ありがとうございました」の画面が出たら、少し見せた後、日本語以外なら翻訳の記録を消して日本語に戻す
+    var thanksSince = 0;
+    setInterval(function () {
+        if (!panel() || !document.querySelector('.tp-checkout-thanks-area')) { thanksSince = 0; return; }
+        if (!thanksSince) thanksSince = Date.now();
+        if (Date.now() - thanksSince >= 4000 && isForeign() && typeof window.restoreOriginalLanguage === 'function') {
+            thanksSince = Date.now();
+            window.restoreOriginalLanguage();
+        }
+    }, 500);
 
     document.addEventListener('click', function (e) {
         if (!e.target.closest || !e.target.closest('#touch-panel-overlay, .tp-pin-modal, [class*="tp-"]')) return;
@@ -26306,21 +26320,7 @@ haruBundle.add("touch-quiet-scroll-price-system.js", function () {
                 try { sessionStorage.setItem(REOPEN_KEY, String(Date.now())); } catch (err) { /* 無視 */ }
                 window.restoreOriginalLanguage();
                 reopenBill();
-                return;
             }
-            billAskedAt = Date.now();
-            return;
-        }
-        if (e.target.closest('.tp-cancel')) { billAskedAt = 0; return; }
-        // 「はい、お会計する」を押した時
-        if (billAskedAt && e.target.closest('.tp-confirm') && Date.now() - billAskedAt < 120000) {
-            billAskedAt = 0;
-            // お会計の保存が終わるのを少し待ってから戻す
-            setTimeout(function () {
-                if (isForeign() && typeof window.restoreOriginalLanguage === 'function') {
-                    window.restoreOriginalLanguage();
-                }
-            }, 2500);
         }
     }, true);
 
