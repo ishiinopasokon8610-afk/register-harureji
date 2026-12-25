@@ -11949,7 +11949,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.105';
+const APP_VERSION = 'v3.0.106';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -16618,7 +16618,21 @@ window.addEventListener('orientationchange', checkOrientation);
 function $(id){return document.getElementById(id);}
 function sound(n){if(typeof playSound==='function')playSound(n);}
 function msg(t){if(typeof showCustomConfirm==='function')showCustomConfirm(t,t,function(){},true);else alert(t);}
-var timer=null,ID='hf-bigclock';
+var timer=null,ID='hf-bigclock',prevHash='';
+// 時計画面を開いている間はURLに #clock を付け、閉じたら元に戻す
+function setHash(h){history.replaceState(history.state,'',location.pathname+location.search+h);}
+var openedWithClock=location.hash==='#clock';
+function openClock(){
+  if($(ID))return;
+  var b=document.createElement('div');b.id=ID;
+  b.style.cssText='position:fixed;inset:0;z-index:2147482500;background:#000;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:sans-serif;font-variant-numeric:tabular-nums;line-height:1.2;white-space:nowrap;cursor:pointer';
+  b.innerHTML='<div style="font-size:min(6vw,8vh)"></div><div style="font-size:min(18vw,40vh)"></div>';
+  (document.fullscreenElement&&document.fullscreenElement!==document.documentElement?document.fullscreenElement:document.body).appendChild(b);
+  draw();timer=setInterval(draw,500);
+  prevHash=location.hash==='#clock'?'':location.hash;setHash('#clock');
+}
+// #clock の付いたURLを開いた（再読み込みした）時は、時計画面を出す
+if(openedWithClock){if(document.readyState==='complete')setTimeout(openClock,0);else window.addEventListener('load',function(){setTimeout(openClock,0);});}
 function draw(){
   var box=$(ID);if(!box)return;
   var d=new Date(),z=function(n){return ('0'+n).slice(-2);};
@@ -16627,13 +16641,9 @@ function draw(){
 }
 document.addEventListener('click',function(e){
   var open=$(ID);
-  if(open&&open.contains(e.target)){e.stopPropagation();clearInterval(timer);open.remove();return;}
+  if(open&&open.contains(e.target)){e.stopPropagation();clearInterval(timer);open.remove();if(location.hash==='#clock')setHash(prevHash);return;}
   if(e.target&&e.target.id==='global-clock'){
-    e.stopPropagation();var b=document.createElement('div');b.id=ID;
-    b.style.cssText='position:fixed;inset:0;z-index:2147482500;background:#000;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:sans-serif;font-variant-numeric:tabular-nums;line-height:1.2;white-space:nowrap;cursor:pointer';
-    b.innerHTML='<div style="font-size:min(6vw,8vh)"></div><div style="font-size:min(18vw,40vh)"></div>';
-    (document.fullscreenElement&&document.fullscreenElement!==document.documentElement?document.fullscreenElement:document.body).appendChild(b);
-    draw();timer=setInterval(draw,500);
+    e.stopPropagation();openClock();
   }
 },true);
 })();
