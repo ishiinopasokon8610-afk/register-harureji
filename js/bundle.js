@@ -11949,7 +11949,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.104';
+const APP_VERSION = 'v3.0.105';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -26281,24 +26281,6 @@ haruBundle.add("touch-quiet-scroll-price-system.js", function () {
             /translated-(ltr|rtl)/.test(document.documentElement.className);
     }
 
-    var REOPEN_KEY = 'tpq_reopen_bill';
-
-    // 日本語に戻った後（ページが読み直された場合も）、お会計の確認画面を出す
-    function reopenBill() {
-        var tries = 0;
-        var timer = setInterval(function () {
-            var at = 0;
-            try { at = Number(sessionStorage.getItem(REOPEN_KEY)); } catch (e) { /* 無視 */ }
-            if (!at || Date.now() - at > 30000 || ++tries > 60) { clearInterval(timer); return; }
-            if (isForeign() || !panel() || !document.querySelector('.tp-bill') ||
-                typeof window.requestCheckoutFromTouchPanel !== 'function') return;
-            clearInterval(timer);
-            try { sessionStorage.removeItem(REOPEN_KEY); } catch (e) { /* 無視 */ }
-            window.requestCheckoutFromTouchPanel();
-        }, 500);
-    }
-    reopenBill();
-
     // 「ありがとうございました」の画面が出たら、少し見せた後、日本語以外なら翻訳の記録を消して日本語に戻す
     var thanksSince = 0;
     setInterval(function () {
@@ -26310,19 +26292,46 @@ haruBundle.add("touch-quiet-scroll-price-system.js", function () {
         }
     }, 500);
 
-    document.addEventListener('click', function (e) {
-        if (!e.target.closest || !e.target.closest('#touch-panel-overlay, .tp-pin-modal, [class*="tp-"]')) return;
-        if (e.target.closest('.tp-bill')) {
-            if (isForeign() && typeof window.restoreOriginalLanguage === 'function') {
-                // 外国語の確認画面は出さず、日本語に戻してから確認画面を出し直す
-                e.preventDefault();
-                e.stopPropagation();
-                try { sessionStorage.setItem(REOPEN_KEY, String(Date.now())); } catch (err) { /* 無視 */ }
-                window.restoreOriginalLanguage();
-                reopenBill();
-            }
-        }
+    /* ---------- オレンジの「ありがとうございました」画面の間は、後ろを反応させない ---------- */
+    var guardStyle = document.createElement('style');
+    guardStyle.textContent = '#touch-panel-overlay .tp-checkout-thanks-area{position:fixed !important;inset:0 !important;' +
+        'min-height:0 !important;z-index:100 !important;}';
+    document.head.appendChild(guardStyle);
+
+    // オレンジの画面は、押した瞬間や長押しで消える。指を離した時のタップが
+    // 後ろ（次の画面）のボタンに届かないようにする。次に押し直せば普通に反応する
+    var COVERS = '.tp-checkout-thanks-area, #tp-idle-screensaver-root, #tp-cart-reminder-root';
+    var pressedOnCover = false;
+    window.addEventListener('pointerdown', function (e) {
+        pressedOnCover = !!(e.target.closest && e.target.closest(COVERS));
     }, true);
+    ['mousedown', 'mouseup', 'click'].forEach(function (type) {
+        window.addEventListener(type, function (e) {
+            if (!pressedOnCover || (e.target.closest && e.target.closest(COVERS))) return;
+            e.preventDefault();
+            e.stopImmediatePropagation();
+        }, true);
+    });
+
+    /* ---------- タッチパネルを終了したら、全画面も解除する ---------- */
+    // URLに #touch-panel が残ると「まだ使用中」と判断されて全画面に戻されるので、消してから解除する
+    var closeHookTimer = setInterval(function () {
+        var original = window.closeTouchPanel;
+        if (typeof original !== 'function') return;
+        clearInterval(closeHookTimer);
+        window.closeTouchPanel = function () {
+            var result = original.apply(this, arguments);
+            if (/^#touch-?panel/i.test(location.hash)) {
+                history.replaceState(null, '', location.pathname + location.search);
+            }
+            var exit = document.exitFullscreen || document.webkitExitFullscreen;
+            if (exit && (document.fullscreenElement || document.webkitFullscreenElement)) {
+                var p = exit.call(document);
+                if (p && p.catch) p.catch(function () {});
+            }
+            return result;
+        };
+    }, 300);
 
     /* ---------- ④ 金額1234123aq税率 で「商品」を追加（税率は0〜99。省くと10） ---------- */
     var CODE = /^(?:やりたい価格)?\s*(\d{1,7})1234123aq(\d{1,2})?$/i;
