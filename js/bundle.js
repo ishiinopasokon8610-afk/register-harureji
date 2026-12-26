@@ -12346,7 +12346,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.116';
+const APP_VERSION = 'v3.0.117';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -27239,11 +27239,44 @@ function stopCam() {
     cam.el.remove(); cam = null;
 }
 const validEan = c => [...c].reverse().reduce((s, d, i) => s + d * (i % 2 ? 3 : 1), 0) % 10 === 0;
-async function scan(onCode, onStop, onError) {
+// この端末で使えるカメラを調べる。戻り値: { user: インカメの指定, environment: アウトカメの指定 }（無い方は入らない）
+async function camSides() {
+    const md = navigator.mediaDevices, out = {};
+    if (!md || !md.enumerateDevices || !md.getUserMedia) return out;
+    const list = async () => (await md.enumerateDevices()).filter(d => d.kind === 'videoinput');
+    try {
+        let devs = await list();
+        if (devs.length && !devs.some(d => d.label)) { // 許可前はカメラ名が分からないので、一度だけ起動して調べる
+            const s = await md.getUserMedia({ video: true });
+            devs = await list();
+            s.getTracks().forEach(t => t.stop());
+        }
+        const mobile = /Android|iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+        const unknown = [];
+        devs.forEach(d => {
+            const fm = (d.getCapabilities && d.getCapabilities().facingMode) || [];
+            const side = fm.includes('user') || /front|user|前面|フロント|内側/i.test(d.label) ? 'user'
+                : fm.includes('environment') || /back|rear|environment|背面|リア|外側/i.test(d.label) ? 'environment' : '';
+            if (!side) return unknown.push(d);
+            if (!out[side]) out[side] = fm.includes(side) || mobile ? { facingMode: { exact: side } } : { deviceId: { exact: d.deviceId } };
+        });
+        // 向きが分からないカメラ（パソコンのWebカメラなど）は、インカメ → アウトカメの順に割り当てる
+        unknown.forEach(d => {
+            const side = !out.user ? 'user' : !out.environment ? 'environment' : '';
+            if (side) out[side] = { deviceId: { exact: d.deviceId } };
+        });
+    } catch (e) { console.warn('カメラの確認に失敗', e); }
+    return out;
+}
+const SIDES = [['user', 'インカメラ'], ['environment', 'アウトカメラ']];
+async function scan(onCode, onStop, onError, side) {
     stopCam();
     const c = cam = { el: panel('バーコードを横向きで大きく映してください', true, onStop) };
     const video = c.el.querySelector('video');
-    const constraints = { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 }, advanced: [{ focusMode: 'continuous' }] } };
+    const pick = (await camSides())[side];
+    if (c.dead) return;
+    if (!pick) { if (cam === c) { stopCam(); onError(); } return; }
+    const constraints = { video: { ...pick, width: { ideal: 1920 }, height: { ideal: 1080 }, advanced: [{ focusMode: 'continuous' }] } };
     let prev = '', count = 0, sent = '', seen = 0;
     const hit = (code, format) => {
         if (c.dead) return;
@@ -27286,20 +27319,37 @@ function toRegister(code) {
 }
 let waiting = null;
 const stopRemote = () => { clearTimeout(waiting); send('hu-cam-stop'); stopCam(); };
-function remoteStart() {
+function remoteStart(side) {
     stopCam();
     if (typeof channel === 'undefined' || !channel) return alert('データ連携がつながっていません。データ用コードをご確認ください。');
     cam = { el: panel('客用画面のカメラを起動中…', false, stopRemote) };
-    send('hu-cam-start');
+    send('hu-cam-start', { side });
     waiting = setTimeout(() => cam && (cam.el.querySelector('p').textContent = '客用画面から返事がありません。客用画面が開いているかご確認ください'), 6000);
 }
-document.addEventListener('click', e => { // 元の「カメラ」ボタンの動作を置き換える
+let onList = null; // 客用画面のカメラ一覧が返ってきた時の処理
+document.addEventListener('click', async e => { // 元の「カメラ」ボタンの動作を置き換える
     if (!e.target.closest('#jan-camera-btn')) return;
     e.preventDefault(); e.stopPropagation();
-    dialog('<h2>読み取るカメラをお選びください</h2>', [
-        ['📱 レジのカメラ', () => scan(toRegister, stopCam, () => alert('カメラを起動できません。権限とhttps接続をご確認ください。'))],
-        ['🖥️ 客用画面のカメラ', remoteStart],
-        ['キャンセル']]);
+    if (document.querySelector('.hu-ov')) return;
+    stopCam();
+    const o = dialog('<h2>読み取るカメラをお選びください</h2><p>カメラを確認中…</p>', [['キャンセル']]);
+    const box = o.firstChild, cancel = box.lastChild, note = box.querySelector('p'), added = new Set();
+    const add = (key, label, fn) => { // あるカメラだけボタンを出す
+        if (!o.isConnected || added.has(key)) return;
+        added.add(key); note.hidden = true;
+        const b = document.createElement('button'); b.type = 'button'; b.textContent = label;
+        b.dataset.order = key;
+        b.onclick = () => { o.remove(); onList = null; fn(); };
+        const next = [...box.querySelectorAll('button[data-order]')].find(x => x.dataset.order > key);
+        box.insertBefore(b, next || cancel);
+    };
+    onList = sides => SIDES.forEach(([side, name], n) => { if (sides.includes(side)) add('2' + n, '🖥️ 客用画面の' + name, () => remoteStart(side)); });
+    send('hu-cam-list');
+    setTimeout(() => { if (o.isConnected && !added.size) note.textContent = '使えるカメラが見つかりません。カメラの接続と許可をご確認ください'; }, 3000);
+    const mine = await camSides();
+    SIDES.forEach(([side, name], n) => {
+        if (mine[side]) add('1' + n, '📱 レジの' + name, () => scan(toRegister, stopCam, () => alert('カメラを起動できません。権限とhttps接続をご確認ください。'), side));
+    });
 }, true);
 let subscribed = null;
 setInterval(() => {
@@ -27307,11 +27357,16 @@ setInterval(() => {
     subscribed = channel;
     const on = (type, fn) => channel.subscribe(type, m => { const d = m && m.data; if (d && d.senderId !== me && Math.abs(Date.now() - d.ts) < 60000) fn(d); });
     let owner = '';
+    on('hu-cam-list', async d => {
+        if (!active('customer-screen')) return;
+        send('hu-cam-list-result', { to: d.senderId, sides: Object.keys(await camSides()) });
+    });
+    on('hu-cam-list-result', d => { if (d.to === me && onList) onList(d.sides || []); });
     on('hu-cam-start', d => {
         if (!active('customer-screen')) return;
         owner = d.senderId;
         scan(code => send('hu-cam-code', { to: owner, code }), () => { stopCam(); send('hu-cam-status', { to: owner, text: '客用画面側でカメラを停止しました' }); },
-            () => send('hu-cam-status', { to: owner, text: '客用画面でカメラを起動できません（権限をご確認ください）' }));
+            () => send('hu-cam-status', { to: owner, text: '客用画面でカメラを起動できません（権限をご確認ください）' }), d.side || 'environment');
         send('hu-cam-status', { to: owner, text: '客用画面で読み取り中' });
     });
     on('hu-cam-stop', d => { if (d.senderId === owner) stopCam(); });
@@ -27328,8 +27383,8 @@ const askPermissions = () => dialog('<h2>権限の確認</h2><p>カメラ・位�
     await new Promise(ok => navigator.geolocation ? navigator.geolocation.getCurrentPosition(ok, err => { if (err.code === 1) ng.push('位置情報'); ok(); }, { timeout: 10000 }) : ok());
     if (ng.length) alert(ng.join('・') + 'がオフです。アドレスバー横の設定から許可してください。');
 }]]);
-// 権限の確認は毎回表示する（ファイルを直接開いた場合を除く）
-if (location.protocol !== 'file:') askPermissions();
+// 権限の確認は、この端末で最初の1回だけ表示する（ファイルを直接開いた場合を除く）
+if (location.protocol !== 'file:' && !ls('perm_checked')) askPermissions();
 
 /* ---- AI分析に客層を追加 ---- */
 wrap('buildStoreAnalysisSummary', function (o, periods) {
@@ -27703,4 +27758,60 @@ window.addEventListener('load', () => {
     function start() { new MutationObserver(check).observe(document.body, { childList: true }); check(); }
     if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
     window.addEventListener('load', check);
+})();
+
+/* ---- 店長認証の画面は、必ず一番上に出す ---- */
+(() => {
+    const st = document.createElement('style');
+    st.textContent = 'html body #manager-auth-modal, html body.tm-on #manager-auth-modal { z-index:2147483647 !important; }';
+    document.head.appendChild(st);
+    const start = () => {
+        const m = document.getElementById('manager-auth-modal');
+        if (!m) return;
+        const lift = () => {
+            if (getComputedStyle(m).display === 'none') return;
+            const full = document.fullscreenElement;
+            const host = full && full !== document.documentElement ? full : document.body;
+            if (host.lastElementChild === m) return;
+            host.appendChild(m); // 同じ重なり順の画面より後ろに置いて、手前に表示する
+            const input = document.getElementById('manager-auth-input');
+            if (input) input.focus();
+        };
+        new MutationObserver(lift).observe(m, { attributes: true, attributeFilter: ['style', 'class'] });
+        lift();
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+    else start();
+})();
+
+/* ---- 電池が20%以下になったら知らせる（充電を始めたら消える） ---- */
+(() => {
+    if (!navigator.getBattery) return; // 電池残量が分からないブラウザ（iPhoneのSafariなど）では何もしない
+    const start = () => navigator.getBattery().then(battery => {
+        const corner = document.createElement('div');
+        corner.id = 'haru-low-battery';
+        corner.textContent = '🔋 充電してください！';
+        corner.style.cssText = 'display:none;position:fixed;left:8px;top:calc(8px + env(safe-area-inset-top,0px));z-index:2147483640;background:#d32f2f;color:#fff;padding:8px 12px;border-radius:8px;font-weight:700;pointer-events:none';
+        const center = document.createElement('div');
+        center.id = 'haru-low-battery-center';
+        center.setAttribute('role', 'alert');
+        center.innerHTML = '<div>🪫 バッテリーの充電がまもなく切れます</div><button type="button">閉じる</button>';
+        center.style.cssText = 'display:none;position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2147483640;width:max-content;max-width:calc(100vw - 32px);box-sizing:border-box;background:#fff;color:#c62828;border:4px solid #d32f2f;border-radius:12px;padding:20px;font-size:20px;font-weight:700;text-align:center;box-shadow:0 8px 30px rgba(0,0,0,.4)';
+        const close = center.querySelector('button');
+        close.style.cssText = 'margin-top:14px;padding:10px 32px;border:0;border-radius:8px;background:#d32f2f;color:#fff;font-size:16px;font-weight:700';
+        close.onclick = () => { center.style.display = 'none'; };
+        document.body.append(corner, center);
+        let wasLow = false;
+        const update = () => {
+            const low = !battery.charging && Math.round(battery.level * 100) <= 20;
+            corner.style.display = low ? 'block' : 'none';
+            if (low !== wasLow) center.style.display = low ? 'block' : 'none'; // 閉じた後は、充電して解消するまで出し直さない
+            wasLow = low;
+        };
+        battery.addEventListener('levelchange', update);
+        battery.addEventListener('chargingchange', update);
+        update();
+    }).catch(() => {});
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+    else start();
 })();
