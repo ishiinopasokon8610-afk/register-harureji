@@ -145,10 +145,10 @@ function lockManagerAuth() {
 }
 
 // ------------------------------------------
-// 店長ロックの自動タイムアウト（10分間操作がなくても、認証状態を保持していないよう
+// 店長ロックの自動タイムアウト（認証してから5分で、認証状態を保持していないよう
 // 一定時間で自動的にロックし直す）
 // ------------------------------------------
-const MANAGER_AUTH_TIMEOUT_MS = 10 * 60 * 1000; // 10分
+const MANAGER_AUTH_TIMEOUT_MS = 5 * 60 * 1000; // 認証してから5分
 
 function checkManagerAuthExpiry() {
     if (typeof managerAuthDone === 'undefined' || !managerAuthDone) return;
@@ -166,7 +166,7 @@ function checkManagerAuthExpiry() {
 
 document.addEventListener('DOMContentLoaded', () => {
     checkManagerAuthExpiry(); // リロード直後、すでに期限切れの場合は即座にロックする
-    setInterval(checkManagerAuthExpiry, 30 * 1000);
+    setInterval(checkManagerAuthExpiry, 5 * 1000);
 });
 
 function openManagerAuthTarget(target) {
@@ -1152,3 +1152,39 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 });
+
+// ------------------------------------------
+// 自動ロックの後、開いたままの店長用画面をタップしたら店長認証を出す
+// ------------------------------------------
+(function reauthOnTapAfterLock() {
+    const TARGETS = {
+        'migration-screen': 'migration',
+        'product-screen': 'product',
+        'discount-screen': 'discount',
+        'history-screen': 'history',
+        'customer-mgmt-screen': 'customer'
+    };
+    let wasAuthed = false; // この画面で認証していた場合だけ出す
+    const currentTarget = () => {
+        const screen = document.querySelector('.screen.active');
+        return screen ? TARGETS[screen.id] : undefined;
+    };
+    const authed = () => typeof managerAuthDone !== 'undefined' && !!managerAuthDone;
+    setInterval(() => {
+        if (authed()) wasAuthed = true;
+        else if (!currentTarget()) wasAuthed = false;
+    }, 500);
+    function guard(e) {
+        const target = currentTarget();
+        if (!wasAuthed || authed() || !target) return;
+        // 認証の画面と「ホーム」に戻るボタンは、そのまま押せる
+        if (e.target.closest && e.target.closest('#manager-auth-modal, .back-btn')) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (e.type !== 'click') return;
+        const modal = document.getElementById('manager-auth-modal');
+        if (!modal || modal.style.display !== 'flex') requestManagerAuth(target);
+    }
+    window.addEventListener('pointerdown', guard, true);
+    window.addEventListener('click', guard, true);
+})();

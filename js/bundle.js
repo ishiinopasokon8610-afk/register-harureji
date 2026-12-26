@@ -10999,11 +10999,11 @@ function refreshGDriveSyncIndicatorUI() {
     const label = document.getElementById('gdrive-sync-status-label');
     const wrap = document.getElementById('gdrive-sync-indicator-block');
     if (!wrap) return;
+    wrap.style.display = 'flex';
     if (!isGDriveConnectedSafe()) {
-        wrap.style.display = 'none';
+        if (label) label.innerText = '⚠️ Google Driveに接続していません（「今すぐ同期」で接続）';
         return;
     }
-    wrap.style.display = 'flex';
     const stale = isGDriveSyncStale();
     wrap.classList.toggle('gdrive-sync-indicator-stale', stale);
     if (label) {
@@ -12060,7 +12060,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.111';
+const APP_VERSION = 'v3.0.112';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -16896,7 +16896,7 @@ function isFirebaseAuthReady() {
     }
     tryHook();
 })();
-const MANAGER_FIREBASE_SESSION_MAX_MS = 10 * 60 * 1000;
+const MANAGER_FIREBASE_SESSION_MAX_MS = 5 * 60 * 1000;
 setInterval(() => {
     if (!isFirebaseAuthReady()) return;
     const user = firebase.auth().currentUser;
@@ -23356,7 +23356,7 @@ Google Drive、Google翻訳その他、ユーザー自身のアカウントや�
 当事業者は、商品、会員・顧客、お会計履歴、勤務記録、設定、画像などのデータを、運営者として収集・閲覧しません。これらは、原則としてユーザーの端末のブラウザ内に保存されます。
 
 2. 外部サービスへの送信
-(1) Firebase（Google LLC）：端末間の同期と店長認証に使います。同期のデータは、データ用コードから作成した鍵で暗号化されます。保存場所の名前もコードから作った値で、コードそのものは保存しません。同期のデータは、原則として24時間（カートや年齢確認など、その場限りのものは5分）で自動的に削除されます。接続の際、IPアドレス等の技術的な情報が、Googleの規約に基づいて記録されることがあります。
+(1) Firebase（Google LLC）：端末間の同期と店長認証、および不正アクセス防止（Firebase App Check / reCAPTCHA Enterprise）に使います。同期のデータは、データ用コードから作成した鍵で暗号化されます。保存場所の名前もコードから作った値で、コードそのものは保存しません。同期のデータは、原則として24時間（カートや年齢確認など、その場限りのものは5分）で自動的に削除されます。接続および不正利用の判定の際、IPアドレスや端末・ブラウザ情報等の技術的な情報が、Googleの規約およびプライバシーポリシーに基づいて送信・記録されることがあります。
 (2) Google Drive（Google LLC）：ユーザーが連携を選んだ場合のみ、ユーザー自身のGoogleアカウントのGoogle Driveに、バックアップを保存します。
 (3) Google翻訳：画面の言語を切り替えた場合、画面に表示されている文章が、翻訳のためにGoogleへ送信されます。会員の氏名・住所など個人情報が表示されている画面では、言語の切り替えを使わないでください。
 (4) AI店舗分析：売上・商品・会員などの集計データ（個人情報を含みません）と質問文が、Google Apps Script（中継）を通じてGoogleのGemini APIへ送信されます。通信にともない、IPアドレス等が記録されることがあります。質問文に個人情報を入力しないでください。
@@ -23380,6 +23380,7 @@ ishiinopasokon8610@gmail.com へご連絡ください。
 本ポリシーは、第3条に準じて変更することがあります。
 
 （本文書は「利用規約」と「プライバシーポリシー」を1つにまとめた固定の文章であり、店舗側の操作で編集することはできません。）`;
+window.haruLegalText = LEGAL_DOCUMENT_TEXT;
 function ensureLegalDocumentsBlock() {
     if (document.getElementById('legal-documents-block')) return;
     const container = document.getElementById('migration-screen');
@@ -23609,7 +23610,7 @@ Google Drive、Google翻訳その他、ユーザー自身のアカウントや�
 当事業者は、商品、会員・顧客、お会計履歴、勤務記録、設定、画像などのデータを、運営者として収集・閲覧しません。これらは、原則としてユーザーの端末のブラウザ内に保存されます。
 
 2. 外部サービスへの送信
-(1) Firebase（Google LLC）：端末間の同期と店長認証に使います。同期のデータは、データ用コードから作成した鍵で暗号化されます。保存場所の名前もコードから作った値で、コードそのものは保存しません。同期のデータは、原則として24時間（カートや年齢確認など、その場限りのものは5分）で自動的に削除されます。接続の際、IPアドレス等の技術的な情報が、Googleの規約に基づいて記録されることがあります。
+(1) Firebase（Google LLC）：端末間の同期と店長認証、および不正アクセス防止（Firebase App Check / reCAPTCHA Enterprise）に使います。同期のデータは、データ用コードから作成した鍵で暗号化されます。保存場所の名前もコードから作った値で、コードそのものは保存しません。同期のデータは、原則として24時間（カートや年齢確認など、その場限りのものは5分）で自動的に削除されます。接続および不正利用の判定の際、IPアドレスや端末・ブラウザ情報等の技術的な情報が、Googleの規約およびプライバシーポリシーに基づいて送信・記録されることがあります。
 (2) Google Drive（Google LLC）：ユーザーが連携を選んだ場合のみ、ユーザー自身のGoogleアカウントのGoogle Driveに、バックアップを保存します。
 (3) Google翻訳：画面の言語を切り替えた場合、画面に表示されている文章が、翻訳のためにGoogleへ送信されます。会員の氏名・住所など個人情報が表示されている画面では、言語の切り替えを使わないでください。
 (4) AI店舗分析：売上・商品・会員などの集計データ（個人情報を含みません）と質問文が、Google Apps Script（中継）を通じてGoogleのGemini APIへ送信されます。通信にともない、IPアドレス等が記録されることがあります。質問文に個人情報を入力しないでください。
@@ -23632,6 +23633,17 @@ ishiinopasokon8610@gmail.com へご連絡ください。
 7. 改定
 本ポリシーは、第3条に準じて変更することがあります。
 `.trim();
+// 規約の文章から目印を作る。文章が直されると目印が変わり、もう一度表示する（空白や改行だけの直しは無視）
+const TERMS_ACK_KEY = 'pos_sync_terms_ack'; // pos_sync_ は端末間で同期しない（端末ごとに確認する）
+function getTermsText() {
+    return window.haruLegalText || FIRST_VISIT_NOTICE_TEXT;
+}
+function getTermsVersion() {
+    const text = getTermsText().replace(/\s+/g, '');
+    let h = 5381;
+    for (let i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
+    return String(h);
+}
 function ensureFirstVisitNoticeModal() {
     if (document.getElementById('first-visit-notice-modal')) return;
     const overlay = document.createElement('div');
@@ -23641,9 +23653,9 @@ function ensureFirstVisitNoticeModal() {
     box.style.cssText = 'background:#fff; border-radius:10px; max-width:640px; width:100%; max-height:85vh; display:flex; flex-direction:column; box-shadow:0 10px 40px rgba(0,0,0,0.4);';
     box.innerHTML = `
         <div style="padding:20px 24px 10px 24px; border-bottom:1px solid #eee;">
-            <h2 style="margin:0; color:#5e35b1; font-size:20px;">⚠️ ご利用にあたっての注意事項</h2>
+            <h2 style="margin:0; color:#5e35b1; font-size:20px;">${(localStorage.getItem(TERMS_ACK_KEY) || localStorage.getItem(FIRST_VISIT_NOTICE_KEY)) ? '📜 利用規約が変更されました' : '⚠️ ご利用にあたっての注意事項'}</h2>
         </div>
-        <div id="first-visit-notice-body" style="padding:16px 24px; overflow-y:auto; white-space:pre-wrap; line-height:1.7; font-size:14px; color:#333;">${FIRST_VISIT_NOTICE_TEXT}</div>
+        <div id="first-visit-notice-body" style="padding:16px 24px; overflow-y:auto; white-space:pre-wrap; line-height:1.7; font-size:14px; color:#333;">${getTermsText()}</div>
         <div style="padding:14px 24px; border-top:1px solid #eee; text-align:right;">
             <p id="first-visit-notice-hint" style="margin:0 0 10px 0; font-size:12px; color:#e65100; text-align:left;">↓ 最後までスクロールして内容をご確認ください</p>
             <button id="first-visit-notice-close-btn" disabled style="padding:10px 24px; font-size:15px; font-weight:bold; background:#bdbdbd; color:#fff; border:none; border-radius:6px; cursor:not-allowed;">確認しました</button>
@@ -23670,12 +23682,13 @@ function ensureFirstVisitNoticeModal() {
     closeBtn.addEventListener('click', () => {
         if (closeBtn.disabled) return;
         localStorage.setItem(FIRST_VISIT_NOTICE_KEY, 'true');
+        localStorage.setItem(TERMS_ACK_KEY, getTermsVersion());
         overlay.remove();
         if (typeof playSound === 'function') playSound('click');
     });
 }
 document.addEventListener('DOMContentLoaded', () => {
-    if (localStorage.getItem(FIRST_VISIT_NOTICE_KEY) === 'true') return;
+    if (localStorage.getItem(TERMS_ACK_KEY) === getTermsVersion()) return;
     ensureFirstVisitNoticeModal();
 });
 });
@@ -26491,3 +26504,67 @@ haruBundle.add("touch-quiet-scroll-price-system.js", function () {
     }, true);
 })();
 });
+/* ===================== migration-urgency-order.js（データ管理：緊急度順に並べる） ===================== */
+(function () {
+    'use strict';
+    // 上ほど緊急度が高い。見出しに含まれる言葉で判定する
+    var ORDER = [
+        'セルフレジの様子', 'お席案内', '呼び出し番号', '通知の履歴',
+        'データのバックアップ', '手動バックアップ', 'Firebase', 'よくある質問', '客用画面のお知らせ',
+        '券売機', '商品連動クーポン', 'ポイント倍率', '会員ランク', '商品の分類', '税抜き', '税率',
+        'お会計完了時', 'レシート（ロゴ下）', 'ロゴの登録', '背景の登録', '使い方説明書', '周辺機器', '利用規約',
+        '初期化' // 急ぎではなく、押し間違いが危ないので一番下
+    ];
+    var HEADING = '.migration-title, h1, h2, h3, h4';
+    function rank(block) {
+        if (block.dataset.urgency) return Number(block.dataset.urgency);
+        var title = block.querySelector(HEADING);
+        var text = title.textContent.replace(/\u200b/g, '');
+        if (text.indexOf('初期化') >= 0) { block.dataset.urgency = ORDER.length; return ORDER.length; } // 必ず一番下
+        for (var i = 0; i < ORDER.length; i++) {
+            if (text.indexOf(ORDER[i]) >= 0) { block.dataset.urgency = i; return i; }
+        }
+        return ORDER.length - 1.5; // 一覧にない新しい項目は「初期化」の手前
+    }
+    function sort() {
+        var screen = document.getElementById('migration-screen');
+        if (!screen) return;
+        var blocks = Array.prototype.filter.call(screen.children, function (c) { return !c.classList.contains('top-bar') && c.querySelector(HEADING); });
+        var sorted = blocks.slice().sort(function (a, b) { return rank(a) - rank(b); });
+        if (!sorted.every(function (b, i) { return b === blocks[i]; })) {
+            sorted.forEach(function (b) { screen.appendChild(b); });
+        }
+        // 「最終同期」の表示は、いつも一番上の項目のすぐ上に置く
+        var bar = document.getElementById('gdrive-sync-indicator-block');
+        if (bar && sorted[0] && bar.nextElementSibling !== sorted[0]) screen.insertBefore(bar, sorted[0]);
+    }
+    // 画面を開いた時と、少し後（後から追加される項目用）だけ並べる。繰り返し監視はしない
+    function sortSoon() { [0, 400, 1200, 3000].forEach(function (ms) { setTimeout(sort, ms); }); }
+    // 後から追加された項目が初期化の下に入らないように並べ直す（繰り返しが続かないよう回数を制限）
+    var pending = false, runs = [];
+    function sortOnAdd() {
+        if (pending) return;
+        pending = true;
+        setTimeout(function () {
+            pending = false;
+            var now = Date.now();
+            runs = runs.filter(function (t) { return now - t < 10000; });
+            if (runs.length >= 8) return;
+            runs.push(now);
+            sort();
+        }, 200);
+    }
+    function start() {
+        var screen = document.getElementById('migration-screen');
+        if (!screen) return;
+        var wasActive = false;
+        new MutationObserver(function () {
+            var active = screen.classList.contains('active');
+            if (active && !wasActive) sortSoon();
+            wasActive = active;
+        }).observe(screen, { attributes: true, attributeFilter: ['class'] });
+        new MutationObserver(sortOnAdd).observe(screen, { childList: true });
+        sortSoon();
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();
