@@ -716,12 +716,14 @@
     function exportForBackup() {
         return { version: 4, layout: layoutObj, images: images, cols: readCols(LS_COLS, DEFAULT_COLS), colsSp: readCols(LS_COLS_SP, DEFAULT_COLS_SP) };
     }
-    function importFromBackup(b) {
+    // force=true は「手動で復元した時」。この端末の配置の方が新しくても、バックアップの配置に戻す
+    function importFromBackup(b, force) {
         if (!b || typeof b !== 'object') return;
         let changed = false;
         const L = b.layout;
-        if (L && L.data && typeof L.data === 'object' && (Number(L.updatedAt) || 0) > layoutObj.updatedAt) {
-            layoutObj = { updatedAt: Number(L.updatedAt) || 0, data: L.data };
+        if (L && L.data && typeof L.data === 'object' && Number(L.updatedAt) > 0 && (force || Number(L.updatedAt) > layoutObj.updatedAt)) {
+            // 手動の復元は「今の時刻」にする（Firebaseの新しい配置に、すぐ戻されないように）
+            layoutObj = { updatedAt: force ? Date.now() : Number(L.updatedAt), data: L.data };
             saveLayoutLocal();
             pushLayout();
             changed = true;
@@ -760,7 +762,7 @@
     });
     hookBackup('applyImportedDataObject', original => function (dataObj, ...rest) {
         const result = original.call(this, dataObj, ...rest);
-        try { if (dataObj && dataObj.productButtonLayout) importFromBackup(dataObj.productButtonLayout); } catch (e) { console.warn('商品ボタンの配置・写真の復元に失敗しました:', e); }
+        try { if (dataObj && dataObj.productButtonLayout) importFromBackup(dataObj.productButtonLayout, dataObj.manualRestore === true); } catch (e) { console.warn('商品ボタンの配置・写真の復元に失敗しました:', e); }
         return result;
     });
 

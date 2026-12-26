@@ -1795,11 +1795,13 @@ function restoreDataFromBackupFileInput(event) {
                     "ばっくあっぷ から ふっきゅう し ます。 よろしい です か？",
                     (res) => {
                         if (!res) return;
+                        dataObj.manualRestore = true;
                         applyImportedDataObject(dataObj);
                     },
                     true
                 );
             } else if (confirm('バックアップから復元します。よろしいですか？')) {
+                dataObj.manualRestore = true;
                 applyImportedDataObject(dataObj);
             }
         } catch (err) {
@@ -2099,6 +2101,7 @@ async function restoreFromGoogleDrive() {
                 "Google Drive の ばっくあっぷ から ふっきゅう し ます。 よろしい です か？",
                 (res2) => {
                     if (!res2) return;
+                    dataObj.manualRestore = true;
                     if (typeof applyImportedDataObject === 'function') applyImportedDataObject(dataObj);
                 },
                 true
@@ -10378,8 +10381,7 @@ const CLERK_FONT_SCALE_STEPS = [
     { id: 'normal', label: '標準',  scale: 1.0 },
     { id: 'large',  label: '大きめ', scale: 1.15 },
     { id: 'xlarge', label: '特大',  scale: 1.3 },
-    { id: 'xxlarge', label: '超特大', scale: 1.5 },
-    { id: 'max', label: '最大',  scale: 1.7 }
+    { id: 'xxlarge', label: '超特大', scale: 1.5 }
 ];
 const CLERK_FONT_SCALE_TARGET_SELECTOR = [
     'body', 'button', 'input', 'select', 'textarea', 'label',
@@ -10463,6 +10465,7 @@ const clerkFontScaleObserver = new MutationObserver(mutations => {
 let currentClerkFontScaleIndex = 0;
 function applyClerkFontScaleStep(stepId, opts) {
     const silent = !!(opts && opts.silent);
+    if (stepId === 'max') stepId = 'xxlarge';   // 以前「最大」を選んでいた人は超特大にする
     let idx = CLERK_FONT_SCALE_STEPS.findIndex(s => s.id === stepId);
     if (idx === -1) idx = 0;
     currentClerkFontScaleIndex = idx;
@@ -11424,6 +11427,7 @@ function runImportJsonFile(dataObj) {
         return;
     }
     try {
+        dataObj.manualRestore = true;
         applyImportedDataObject(dataObj);
         if (typeof window.haruPosBackupNow === 'function') window.haruPosBackupNow();
         if (typeof playSound === 'function') playSound('success');
@@ -12060,7 +12064,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.112';
+const APP_VERSION = 'v3.0.113';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -26567,4 +26571,33 @@ haruBundle.add("touch-quiet-scroll-price-system.js", function () {
         sortSoon();
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();
+/* ===================== migration-nav-follow.js（画面のスクロールに合わせてサイドバーも動かす） ===================== */
+(function () {
+    'use strict';
+    var queued = false;
+    function follow() {
+        queued = false;
+        var screen = document.getElementById('migration-screen');
+        var nav = document.getElementById('migration-anchor-nav');
+        if (!screen || !nav || !screen.classList.contains('active')) return;
+        var blocks = Array.prototype.filter.call(screen.children, function (c) {
+            return c.querySelector('.migration-title') && c.getBoundingClientRect().height > 0;
+        });
+        if (!blocks.length) return;
+        var top = nav.getBoundingClientRect().top;
+        var first = blocks[0].getBoundingClientRect().top;
+        var total = blocks[blocks.length - 1].getBoundingClientRect().bottom - first;
+        var range = total - (window.innerHeight - top);
+        if (range <= 0) return;
+        var ratio = Math.min(1, Math.max(0, (top - first) / range)); // 一番上=0、一番下の項目が見えたら=1
+        nav.scrollTop = ratio * (nav.scrollHeight - nav.clientHeight);
+    }
+    document.addEventListener('scroll', function (e) {
+        // サイドバーを自分で動かした時は、そのままにする
+        if (e.target && e.target.id === 'migration-anchor-nav') return;
+        if (queued) return;
+        queued = true;
+        requestAnimationFrame(follow);
+    }, { capture: true, passive: true });
 })();
