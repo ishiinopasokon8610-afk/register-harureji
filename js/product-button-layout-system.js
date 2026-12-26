@@ -772,7 +772,7 @@
     let rt = null;
     window.addEventListener('resize', () => {
         clearTimeout(rt);
-        rt = setTimeout(() => { if (registerActive() && !editMode && !dragging) { buildToolbar(); render(); } }, 350);
+        rt = setTimeout(() => { if (registerActive() && !editMode && !dragging) { buildToolbar(); render(); } }, 60);
     });
 
     // 他の画面へ移るとき、編集モードは自動で終える

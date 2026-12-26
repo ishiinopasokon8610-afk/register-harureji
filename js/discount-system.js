@@ -1059,6 +1059,21 @@ function processDiscountProducts(disc, idx) {
     }
 }
 
+// 読み上げる文を作る。タッチパネルの注文（TBL…）は、テーブル番号と注文内容を読む
+function discountSpeechText(disc) {
+    // 絵文字は「フォークとナイフとお皿」のように読まれるので取り除く
+    const label = String(discDisplayName(disc)).replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, '').trim();
+    if (String(disc.barcode).indexOf('TBL') !== 0) return `とくてん バーコード、${label} を てきよう し まし た`;
+
+    const table = label.match(/テーブル\s*(\d+)/);
+    const items = (disc.products || []).map(row => {
+        const prod = (typeof products !== 'undefined') ? products.find(p => p.jan === row.jan) : null;
+        return prod ? `${prod.name}、${row.qty || 1}てん` : '';
+    }).filter(Boolean);
+    const head = table ? `テーブル ${table[1]} ばん` : 'ごちゅうもん';
+    return items.length ? `${head}。ごちゅうもんは、${items.join('。')}、です` : `${head} の ごちゅうもん です`;
+}
+
 // 商品追加がすべて終わった後に割引（％/円）を適用する
 function applyDiscountValue(disc) {
     if (disc.discount) {
@@ -1086,7 +1101,7 @@ function applyDiscountValue(disc) {
         }
     }
 
-    if (typeof speak === 'function') speak(`とくてん バーコード、${discDisplayName(disc)} を てきよう し まし た`);
+    if (typeof speak === 'function') speak(discountSpeechText(disc));
     if (typeof focusJanInput === 'function') focusJanInput();
 }
 

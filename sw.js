@@ -6,11 +6,12 @@
 // ・大きな更新を配る時は CACHE_VERSION を上げる（古いキャッシュが消える）
 //
 // 【主な変更】
+// v155: App Check を追加（reCAPTCHA のファイルは保存しない）
 // v135: オフライン対応（ネットが無くてもレジが起動する）
 // v136: 同じ場所のファイルは、ネットがある時は必ず最新を取る
 // v111: JSファイルを js/ フォルダへ整理
 // ==========================================
-const CACHE_VERSION = 'v154';
+const CACHE_VERSION = 'v156';
 const CACHE_NAME = `register-cache-${CACHE_VERSION}`;
 
 // 最初に必ず保存しておくページ・ファイル
@@ -141,6 +142,9 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
 
   if (req.method !== 'GET') return;
+
+  // App Check が使う reCAPTCHA は、保存せず毎回ブラウザに任せる（古いと確認に失敗するため）
+  if (/^https:\/\/www\.(google\.com|gstatic\.com|recaptcha\.net)\/recaptcha\//.test(req.url)) return;
 
   if (isAppShellRequest(req)) {
     e.respondWith(handleShellRequest(e, req));

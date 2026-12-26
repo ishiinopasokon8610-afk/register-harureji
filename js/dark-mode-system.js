@@ -1262,3 +1262,12 @@ document.addEventListener('DOMContentLoaded', () => {
     // 端末に保存されている状態（前回選んだモード）をそのまま復元する
     applyPosColorMode(getPosColorMode(), { silent: true });
 });
+;/* ダーク表示で、時刻・日付の入力欄のマーク(時計・カレンダー)が見えなくなるのを直す */
+(function () {
+    var style = document.createElement('style');
+    style.textContent =
+        'html.pos-night-mode input[type="time"],html.pos-night-mode input[type="date"],' +
+        'html.pos-night-mode input[type="datetime-local"],html.pos-night-mode input[type="month"]' +
+        '{color-scheme:dark !important;}';
+    document.head.appendChild(style);
+})();

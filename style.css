@@ -971,7 +971,7 @@ body { font-family: 'Meiryo', sans-serif; margin: 0; padding: 0; background-colo
     border-radius: 4px;
     cursor: pointer;
     flex-shrink: 0;
-    transition: all 0.2s;
+    transition: background-color 0.1s, color 0.1s;   /* 大きさはすぐ反映する */
 }
 
 .genre-tab-btn:hover {
@@ -1801,3 +1801,36 @@ html.hf-tp,html.hf-tp body{overflow:hidden!important}
 .tc-edit-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 8px 0; font-weight: bold; }
 .tc-edit-row input, .tc-edit-row select { flex: 0 0 60%; min-width: 0; font-size: 18px; padding: 8px; box-sizing: border-box; }
 .tc-edit-error { color: #d32f2f; font-size: 14px; min-height: 1.4em; }
+
+/* レシート欄がつぶれて消えないようにする（種類タブや翻訳後の長い文字で、右側が広がりすぎるのを防ぐ） */
+#register-screen .left-pane { min-width: min(260px, 30vw); }
+#register-screen .right-pane, #register-screen .right-pane > *, #register-screen .controls-area > * { min-width: 0; }
+#register-screen .fixed-actions-container > * { min-width: 0; overflow-wrap: anywhere; }
+
+/* ホームの「（伝票など）」は翻訳もれしないように、言語ごとの文をここで出す */
+.slip-note::after { content: "（伝票など）"; }
+html:lang(en) .slip-note::after { content: "(order slips, etc.)"; }
+html:lang(zh) .slip-note::after { content: "（小票等）"; }
+html:lang(ko) .slip-note::after { content: "(전표 등)"; }
+
+/* 数字の幅をそろえて、秒が変わっても時計の大きさが変わらないようにする */
+#global-clock { font-variant-numeric: tabular-nums; }
+
+/* 点数の表示は、自動翻訳で数字が消えることがあるので、言語ごとの言葉をここで出す */
+#reg-info-bar i { font-style: normal; }
+#reg-info-bar .ri-scan::after { content: "スキャン数:"; }
+#reg-info-bar .ri-unit::after { content: "点"; }
+#reg-info-bar .ri-tax::after { content: "課税対象:"; }
+#reg-info-bar .ri-exempt::after { content: "免税適用中"; }
+html:lang(en) #reg-info-bar .ri-scan::after { content: "Scanned:"; }
+html:lang(en) #reg-info-bar .ri-unit::after { content: " items"; }
+html:lang(en) #reg-info-bar .ri-tax::after { content: "Taxable:"; }
+html:lang(en) #reg-info-bar .ri-exempt::after { content: "Tax-free applied"; }
+html:lang(zh) #reg-info-bar .ri-scan::after { content: "扫描数:"; }
+html:lang(zh) #reg-info-bar .ri-unit::after { content: "件"; }
+html:lang(zh) #reg-info-bar .ri-tax::after { content: "应税金额:"; }
+html:lang(zh) #reg-info-bar .ri-exempt::after { content: "已适用免税"; }
+html:lang(ko) #reg-info-bar .ri-scan::after { content: "스캔 수:"; }
+html:lang(ko) #reg-info-bar .ri-unit::after { content: "개"; }
+html:lang(ko) #reg-info-bar .ri-tax::after { content: "과세 대상:"; }
+html:lang(ko) #reg-info-bar .ri-exempt::after { content: "면세 적용 중"; }

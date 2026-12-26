@@ -2008,3 +2008,53 @@ window.addEventListener('load', () => {
         finally { registerCartReady = true; }
     }, 1500);
 });
+
+;/* ===== バーコードの数字が途切れるのを防ぐ =====
+   読み取り機の速い入力を別に控えておき、Enter の時に入力欄が欠けていたら全部の数字に直す */
+(function () {
+  'use strict';
+  var GAP = 120, MIN = 4, buf = '', last = 0;
+  function shown(el) { return !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden'; }
+  function isInput(el) { return !!el && el.tagName === 'INPUT' && /^(text|password|tel|number|search)$/.test(el.type) && !el.readOnly && !el.disabled; }
+  function target() {
+    var a = document.activeElement;
+    if (isInput(a)) return a;
+    var ids = ['haru-staff-auth-input', 'manager-auth-input', 'history-auth-input'];
+    for (var i = 0; i < ids.length; i++) { var el = document.getElementById(ids[i]); if (shown(el)) return el; }
+    var reg = document.getElementById('register-screen');
+    var jan = document.getElementById('jan-input');
+    return reg && reg.classList.contains('active') && shown(jan) ? jan : null;
+  }
+  /* cut が full の一部の文字を抜いたものか */
+  function partOf(cut, full) {
+    var j = 0;
+    for (var i = 0; i < full.length && j < cut.length; i++) if (full[i] === cut[j]) j++;
+    return j === cut.length;
+  }
+  window.addEventListener('keydown', function (e) {
+    if (!e.isTrusted || e.ctrlKey || e.altKey || e.metaKey) return;
+    var now = e.timeStamp;
+    if (now - last > GAP) buf = '';
+    var digit = /^(?:Digit|Numpad)(\d)$/.exec(e.code);
+    /* 日本語入力がオンでも、数字キーは読み取る */
+    var ch = (e.key === 'Process' || e.key === 'Unidentified') ? (digit ? digit[1] : '') : (e.key.length === 1 ? e.key : '');
+    if (ch) { buf += ch; last = now; return; }
+    if (e.key !== 'Enter' && e.code !== 'Enter' && e.code !== 'NumpadEnter') return;
+    var code = buf; buf = '';
+    if (code.length < MIN) return;
+    var input = target();
+    if (!input) return;
+    var v = input.value;
+    if (input.maxLength > 0) code = code.slice(0, input.maxLength);
+    if (v === code || !partOf(v, code)) return;
+    var redirect = input !== e.target || e.isComposing || e.key !== 'Enter';
+    input.value = code;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    if (redirect) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      input.focus();
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }));
+    }
+  }, true);
+})();

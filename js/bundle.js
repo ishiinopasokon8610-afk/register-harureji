@@ -4115,13 +4115,58 @@ haruBundle.add("language-system.js", function () {
                 if (this.nodeType === 1) {
                     var text = String(value);
                     var translated = /\btranslated-(ltr|rtl)\b/.test(document.documentElement.className);
-                    if (translated && this[key] === text && this.querySelector('font')) return;
+                    // 読み飛ばすのは「文字だけを同じ内容で書き直す」時だけ。
+                    // 空文字で中身を消す時や、後からボタンなどを足した箱は、必ず書き直す
+                    // （ここを読み飛ばすと、翻訳中にタブや一覧が二重になる）
+                    if (translated && text !== '' && text.indexOf('<') < 0 && this[key] === text && this.querySelector('font') &&
+                        Array.prototype.every.call(this.children, function (c) { return c.tagName === 'FONT'; })) return;
                     this[key] = text;
                 }
                 desc.set.call(this, value);
             }
         });
     });
+})();
+/* 決まった訳を使う言葉（Google翻訳が「シール」を動物のアザラシにするのを防ぐ） */
+(function fixedTranslations() {
+    var WORDS = { 'シール': { en: 'Stickers', 'zh-CN': '贴纸', ko: '스티커' } };
+    var SKIP = 'script,style,textarea,.notranslate,#tp-tr-primer';
+    function saved() {
+        try { return localStorage.getItem('pos_ui_language') || 'ja'; } catch (e) { return 'ja'; }
+    }
+    function fix(node, lang) {
+        var key = node.nodeValue.replace(/\u200b/g, '').trim();
+        var p = node.parentElement;
+        if (!Object.prototype.hasOwnProperty.call(WORDS, key) || !WORDS[key][lang] || !p || p.closest(SKIP)) return;
+        var el = p;
+        if (p.tagName === 'OPTION') {
+            p.value = p.value; // 表示を変えても、選んだ時の値は日本語のまま
+            p.textContent = WORDS[key][lang];
+        } else {
+            el = document.createElement('font'); // <font>だと同じ文字の書き直しが止まる
+            el.textContent = WORDS[key][lang];
+            node.replaceWith(el);
+        }
+        el.classList.add('notranslate');
+        el.setAttribute('translate', 'no');
+    }
+    function sweep(root, lang) {
+        if (!root || lang === 'ja') return;
+        if (root.nodeType === 3) { fix(root, lang); return; }
+        var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), n, all = [];
+        while ((n = walker.nextNode())) all.push(n);
+        all.forEach(function (t) { fix(t, lang); });
+    }
+    window.applyFixedTranslations = function (lang) { sweep(document.body, lang || saved()); };
+    new MutationObserver(function (list) {
+        var lang = saved();
+        list.forEach(function (m) {
+            if (m.type === 'characterData') sweep(m.target, lang);
+            else m.addedNodes.forEach(function (n) { if (n.isConnected) sweep(n, lang); });
+        });
+    }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+    document.addEventListener('DOMContentLoaded', function () { window.applyFixedTranslations(); });
+    if (document.body) window.applyFixedTranslations();
 })();
 let googleTranslateScriptLoaded = false;
 let googleTranslateReady = false;
@@ -4195,6 +4240,18 @@ function setAppLanguage(langCode) {
     if (typeof playSound === 'function') playSound('click');
     if (langCode === 'ja') {
         restoreOriginalLanguage();
+        return;
+    }
+    // Google翻訳が動く前に、決まった訳を入れておく
+    if (window.applyFixedTranslations) window.applyFixedTranslations(langCode);
+    // 英語→韓国語のように外国語どうしを切り替える時は、画面に前の言語が残るので、
+    // 選んだ言語を保存して読み直し、日本語の画面から翻訳し直す
+    let prev = null;
+    try { prev = localStorage.getItem('pos_ui_language'); } catch (e) {}
+    if (prev && prev !== 'ja' && prev !== langCode) {
+        try { localStorage.setItem('pos_ui_language', langCode); } catch (e) {}
+        closeLanguageMenu();
+        clearGoogleTranslateCookieAndReload();
         return;
     }
     const applyToCombo = (retriesLeft) => {
@@ -11500,7 +11557,19 @@ haruBundle.add("touch-panel-fullscreen-guard-system.js", function () {
     var c = document.createElement('div');
     c.id = COVER_ID;
     c.style.cssText = 'position:fixed;inset:0;z-index:2147483600;background:rgba(18,32,58,.96);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;font-weight:900;text-align:center;cursor:pointer;-webkit-user-select:none;user-select:none';
-    c.innerHTML = '<div style="font-size:56px">⛶</div><div style="font-size:28px">画面をタップしてください</div><div style="font-size:15px;font-weight:700;color:#c9d6ee">全画面に戻ります</div>';
+    // この案内は翻訳もれしやすいので、言語ごとの文を自分で出す
+    var texts = {
+      ja: ['画面をタップしてください', '全画面に戻ります'],
+      en: ['Please tap the screen', 'Returns to full screen'],
+      zh: ['请点击屏幕', '将返回全屏'],
+      ko: ['화면을 터치해 주세요', '전체 화면으로 돌아갑니다']
+    };
+    var saved = null;
+    try { saved = localStorage.getItem('pos_ui_language'); } catch (e) {} // 選んだ言語を先に見る
+    var t = texts[String(saved || document.documentElement.lang || 'ja').slice(0, 2)] || texts.ja;
+    c.className = 'notranslate';
+    c.setAttribute('translate', 'no');
+    c.innerHTML = '<div style="font-size:56px">⛶</div><div style="font-size:28px">' + t[0] + '</div><div style="font-size:15px;font-weight:700;color:#c9d6ee">' + t[1] + '</div>';
     function go(ev) { ev.preventDefault(); requestFs(); }
     ['pointerdown', 'touchend', 'click', 'keydown'].forEach(function (n) { c.addEventListener(n, go, { passive: false }); });
     document.body.appendChild(c);
@@ -11991,7 +12060,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.108';
+const APP_VERSION = 'v3.0.109';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -14070,8 +14139,19 @@ haruBundle.add("ui-compact-fixes-system.js", function () {
         [/券売機/, 12], [/セルフレジ/, 13], [/お席案内|呼び出し/, 14], [/お会計完了時/, 20],
         [/ホーム画面の背景/, 80], [/ロゴ/, 81], [/初期化/, 99]
     ];
+    function headingOf(b) { return b.querySelector('.migration-title, h1, h2, h3, h4'); }
+    // 並び順は日本語の見出しで決める。翻訳されると見出しが変わるので、翻訳される前に覚えておく
+    function remember(el) {
+        if (!el || !el.querySelector || el.__mgrTitle) return;
+        const h = headingOf(el);
+        if (!h || h.querySelector('font')) return;
+        const t = (h.textContent || '').trim().slice(0, 80);
+        if (t) el.__mgrTitle = t;
+    }
     function titleOf(b) {
-        const h = b.querySelector('.migration-title, h1, h2, h3, h4');
+        remember(b);
+        if (b.__mgrTitle) return b.__mgrTitle;
+        const h = headingOf(b);
         return ((h ? h.textContent : b.textContent) || '').trim().slice(0, 80);
     }
     function rank(b) {
@@ -14084,29 +14164,7 @@ haruBundle.add("ui-compact-fixes-system.js", function () {
         if (el.classList.contains('migration-block')) return true;
         return RULES.some(([re]) => re.test(titleOf(el))) && el.querySelector('h1, h2, h3, h4, .migration-title');
     }
-    function run() {
-        const scr = document.getElementById('migration-screen');
-        if (!scr || !scr.classList.contains('active')) return;
-        Array.from(scr.children).forEach(el => {
-            if (el.classList && el.classList.contains('migration-block') && /客用ディスプレイ/.test((el.querySelector('.migration-title') || {}).textContent || '')) el.style.display = 'none';
-        });
-        const blocks = Array.from(scr.children).filter(isBlock);
-        if (blocks.length < 2) return;
-        const sorted = blocks.map((b, i) => ({ b, i, r: rank(b) })).sort((x, y) => x.r - y.r || x.i - y.i).map(o => o.b);
-        if (sorted.every((b, i) => b === blocks[i])) return;
-        const ae = document.activeElement;
-        if (ae && scr.contains(ae) && /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(ae.tagName)) return;
-        if (Date.now() - lastTouch < 3000) return;
-        const sy = window.scrollY, sx = window.scrollX;
-        const se = document.scrollingElement;
-        const st = se ? se.scrollTop : 0;
-        const scrTop = scr.scrollTop;
-        sorted.forEach(b => scr.appendChild(b));
-        window.scrollTo(sx, sy);
-        if (se) se.scrollTop = st;
-        scr.scrollTop = scrTop;
-    }
-    let lastTouch = 0;
+let lastTouch = 0;
     ['pointerdown', 'keydown', 'touchstart', 'wheel'].forEach(ev => document.addEventListener(ev, (e) => {
         const scr = document.getElementById('migration-screen');
         if (scr && e.target instanceof Node && scr.contains(e.target)) lastTouch = Date.now();
@@ -14128,7 +14186,10 @@ haruBundle.add("ui-compact-fixes-system.js", function () {
     function watch() {
         const scr = document.getElementById('migration-screen');
         if (!scr || !window.MutationObserver) return false;
-        new MutationObserver(runSoon).observe(scr, { childList: true, attributes: true, attributeFilter: ['class'] });
+        const rememberAll = () => Array.from(scr.children).forEach(remember);
+        rememberAll();
+        // 追加されたブロックは、翻訳される前にすぐ見出しを覚える
+        new MutationObserver(() => { rememberAll(); runSoon(); }).observe(scr, { childList: true, attributes: true, attributeFilter: ['class'] });
         runSoon();
         return true;
     }
@@ -14909,7 +14970,7 @@ haruBundle.add("migration-screen-readability-system.js", function () {
         title.classList.add('mgr-title');
         let p = title.parentElement;
         while (p && p !== b) { p.classList.add('mgr-path'); p = p.parentElement; }
-        const ttl = title.textContent || '';
+        const ttl = b.__mgrTitle || title.textContent || '';
         if (RED_TITLES.some(re => re.test(ttl))) b.classList.add('mgr-red');
         else if (GREEN_TITLES.some(re => re.test(ttl))) b.classList.add('mgr-green');
         if (/初期化|削除/.test(ttl)) b.classList.add('mgr-warn');
@@ -16667,6 +16728,8 @@ var openedWithClock=location.hash==='#clock';
 function openClock(){
   if($(ID))return;
   var b=document.createElement('div');b.id=ID;
+  // 毎秒書き換わるので、自動翻訳の対象から外す（大きさがぶれるのを防ぐ）
+  b.className='notranslate';b.setAttribute('translate','no');
   b.style.cssText='position:fixed;inset:0;z-index:2147482500;background:#000;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:sans-serif;font-variant-numeric:tabular-nums;line-height:1.2;white-space:nowrap;cursor:pointer';
   b.innerHTML='<div style="font-size:min(6vw,8vh)"></div><div style="font-size:min(18vw,40vh)"></div>';
   (document.fullscreenElement&&document.fullscreenElement!==document.documentElement?document.fullscreenElement:document.body).appendChild(b);
@@ -16678,13 +16741,16 @@ if(openedWithClock){if(document.readyState==='complete')setTimeout(openClock,0);
 function draw(){
   var box=$(ID);if(!box)return;
   var d=new Date(),z=function(n){return ('0'+n).slice(-2);};
-  box.children[0].textContent=(d.getMonth()+1)+'月'+d.getDate()+'日（'+'日月火水木金土'.charAt(d.getDay())+'）';
+  var lang=document.documentElement.lang||'ja';
+  box.children[0].textContent=/^ja/i.test(lang)?(d.getMonth()+1)+'月'+d.getDate()+'日（'+'日月火水木金土'.charAt(d.getDay())+'）':d.toLocaleDateString(lang,{month:'long',day:'numeric',weekday:'short'});
   box.children[1].textContent=d.getHours()+':'+z(d.getMinutes())+':'+z(d.getSeconds());
 }
 document.addEventListener('click',function(e){
   var open=$(ID);
   if(open&&open.contains(e.target)){e.stopPropagation();clearInterval(timer);open.remove();if(location.hash==='#clock')setHash(prevHash);return;}
-  if(e.target&&e.target.id==='global-clock'){
+  // 翻訳中は時計の中に文字の要素が入るので、押した場所の親までたどって調べる
+  var el=e.target&&e.target.nodeType===1?e.target:e.target&&e.target.parentElement;
+  if(el&&el.closest('#global-clock')){
     e.stopPropagation();openClock();
   }
 },true);
@@ -25782,11 +25848,13 @@ haruBundle.add("ui-fit-receipt-brightness-system.js", function () {
     let timer = null;
     let mo = null;
     function schedule() {
-        clearTimeout(timer);
+        // 予約済みなら待ち直さない（画面の変化が続くと、いつまでも反映されなくなるため）
+        if (timer) return;
         timer = setTimeout(() => {
+            timer = null;
             fitAll();
             if (mo) mo.takeRecords();   // 自分の入れ替えには反応しない
-        }, 120);
+        }, 30);
     }
     function start() {
         // 翻訳・画面の切り替え・ボタンの追加を見張る（自分で変える style は見ない）
