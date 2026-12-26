@@ -779,6 +779,7 @@ function buildAllDataObject() {
 // options.silent : 完了メッセージを表示しないか（既定: false）
 function applyImportedDataObject(dataObj, options) {
     options = options || {};
+    window.haruImportTasks = [];   // 時間がかかる処理は、ここに入れて終わるのを待つ
     if (dataObj.clerks && typeof clerks !== 'undefined') clerks = dataObj.clerks;
     if (dataObj.products && typeof products !== 'undefined') products = dataObj.products;
     if (dataObj.customers && typeof customers !== 'undefined') customers = dataObj.customers;
@@ -831,15 +832,37 @@ function applyImportedDataObject(dataObj, options) {
         return;
     }
 
+    // 取り込みの後の処理（商品ボタンの写真の保存など）が全部終わってから「完了」を出す
+    if (typeof window.showAppLoading === 'function') window.showAppLoading('データを取り込んでいます…');
+    // この下の追加処理（他のファイル）が全部動いてから待ち始めるので、setTimeout を使う
+    setTimeout(() => {
+        const tasks = Promise.allSettled(window.haruImportTasks || []);
+        const limit = new Promise(resolve => setTimeout(resolve, 20000));   // 通信できない時は20秒で先へ進む
+        Promise.race([tasks, limit]).then(() => {
+            if (options.reload !== false) {
+                sessionStorage.setItem(HARU_IMPORT_DONE_KEY, '1');   // 読み込み直した後に「完了」を出す
+                location.reload();
+            } else {
+                if (typeof window.hideAppLoading === 'function') window.hideAppLoading();
+                showImportDoneMessage();
+            }
+        });
+    }, 0);
+}
+
+const HARU_IMPORT_DONE_KEY = 'haru_import_done';
+function showImportDoneMessage() {
     if (typeof playSound === 'function') playSound('success');
     if (typeof showCustomConfirm === 'function') {
-        showCustomConfirm("データの取り込みが完了しました！", "でーた の とりこみ が かんりょう し まし た！", () => {
-            if (options.reload !== false) location.reload();
-        }, false);
-    } else if (options.reload !== false) {
-        location.reload();
+        showCustomConfirm("データの取り込みがすべて完了しました！", "でーた の とりこみ が かんりょう し まし た！", () => {}, false);
     }
 }
+// 読み込み直して、画面の準備ができてから「完了」を出す
+window.addEventListener('load', () => {
+    if (sessionStorage.getItem(HARU_IMPORT_DONE_KEY) !== '1') return;
+    sessionStorage.removeItem(HARU_IMPORT_DONE_KEY);
+    setTimeout(showImportDoneMessage, 800);
+});
 
 function uploadShopLogo(event) {
     const file = event.target.files[0];

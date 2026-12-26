@@ -390,6 +390,13 @@ function ensureNightModeStyle() {
             border-color: #64b5f6 !important;
         }
 
+        /* お会計ボタンは、ダークモードでは濃い緑に白文字（style.css の薄緑が残らないように） */
+        html.pos-night-mode #register-screen button[onclick^="openCheckout"] {
+            background: #2e7d32 !important;
+            border-color: #43a047 !important;
+            color: #ffffff !important;
+        }
+
         html.pos-nm-scanning,
         html.pos-nm-scanning *:not(#home-longpress-progress-bar):not(.customer-longpress-bar):not(.customer-longpress-indicator):not(.home-automation-block-archive-bar):not(#customer-home-back-progress):not(.slide-up-modal) {
             transition: none !important;

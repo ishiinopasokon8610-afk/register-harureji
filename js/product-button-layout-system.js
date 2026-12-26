@@ -725,7 +725,7 @@
             // 手動の復元は「今の時刻」にする（Firebaseの新しい配置に、すぐ戻されないように）
             layoutObj = { updatedAt: force ? Date.now() : Number(L.updatedAt), data: L.data };
             saveLayoutLocal();
-            pushLayout();
+            (window.haruImportTasks || []).push(pushLayout());
             changed = true;
         }
         if (b.images && typeof b.images === 'object') {
@@ -733,7 +733,7 @@
                 const v = b.images[k];
                 if (typeof v === 'string' && v.indexOf('data:image/') === 0 && images[k] !== v) {
                     images[k] = v;
-                    pushImage(k, v);
+                    (window.haruImportTasks || []).push(pushImage(k, v));
                     changed = true;
                 }
             });

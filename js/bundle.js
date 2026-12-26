@@ -11259,10 +11259,11 @@ haruBundle.add("gdrive-sync-code-backup.js", function () {
                     if (code && window.PosSync && !currentCode()) {
                         const norm = PosSync.normalizeCode(code);
                         if (norm) {
-                            Promise.resolve(PosSync.applyCode(norm)).then(
+                            const task = Promise.resolve(PosSync.applyCode(norm)).then(
                                 () => console.info('Driveのバックアップから、データ用コードを復元しました。'),
                                 (e) => console.warn('データ用コードの復元に失敗しました:', e && e.message ? e.message : e)
                             );
+                            (window.haruImportTasks || []).push(task);
                         }
                     }
                 } catch (e) { console.warn('データ用コードの復元処理でエラー:', e); }
@@ -11430,14 +11431,7 @@ function runImportJsonFile(dataObj) {
         dataObj.manualRestore = true;
         applyImportedDataObject(dataObj);
         if (typeof window.haruPosBackupNow === 'function') window.haruPosBackupNow();
-        if (typeof playSound === 'function') playSound('success');
-        if (typeof showCustomConfirm === 'function') {
-            showCustomConfirm('データを復元しました。画面を再読み込みします。', 'ふっきゅう し まし た。', () => {
-                location.reload();
-            }, false);
-        } else {
-            location.reload();
-        }
+        // 「完了」の表示と再読み込みは、applyImportedDataObject が全部終わってから行う
     } catch (err) {
         console.error('JSONインポートに失敗しました:', err);
         if (typeof showCustomConfirm === 'function') {
@@ -12064,7 +12058,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.113';
+const APP_VERSION = 'v3.0.114';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -14198,7 +14192,8 @@ let lastTouch = 0;
         return true;
     }
     if (!watch()) document.addEventListener('DOMContentLoaded', watch);
-    setInterval(run, 1000);
+    // run が無いとここでエラーになり、下の「ボタンの色をそろえる」処理まで止まってしまうので確認する
+    if (typeof run === 'function') setInterval(run, 1000);
 })();
 (function checkoutButtonGreen() {
     'use strict';
