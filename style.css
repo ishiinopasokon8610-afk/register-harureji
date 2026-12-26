@@ -42,6 +42,7 @@ body { font-family: 'Meiryo', sans-serif; margin: 0; padding: 0; background-colo
 
 .input-form { background: #f9f9f9; padding: 12px; border: 1px solid #ddd; border-radius: 6px; margin-bottom: 15px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .input-form input { padding: 8px 12px; font-size: 16px; flex: 1; min-width: 120px; border: 1px solid #ccc; border-radius: 4px; }
+.input-form input[type="checkbox"], .input-form input[type="radio"] { flex: 0 0 auto !important; width: 18px !important; height: 18px; min-width: 0 !important; padding: 0; margin: 0; }
 .input-form button { padding: 8px 20px; font-size: 16px; background: #4caf50; color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; }
 
 /* 追加：商品の種類（カテゴリ）自由追加UI */
@@ -1834,3 +1835,66 @@ html:lang(ko) #reg-info-bar .ri-scan::after { content: "스캔 수:"; }
 html:lang(ko) #reg-info-bar .ri-unit::after { content: "개"; }
 html:lang(ko) #reg-info-bar .ri-tax::after { content: "과세 대상:"; }
 html:lang(ko) #reg-info-bar .ri-exempt::after { content: "면세 적용 중"; }
+
+/* ===== レジ風の落ち着いた配色（白・グレー＋青1色、削除などは赤） ===== */
+:root { --rg-bg: #e8f5e9; --rg-card: #fff; --rg-line: #dde1e6; --rg-text: #1f2933; --rg-blue: #1565c0; --rg-red: #c62828; }
+.pos-night-mode { --rg-bg: #16181b; --rg-card: #202327; --rg-line: #383d44; --rg-text: #e8eaed; --rg-blue: #1e6fd0; --rg-red: #ef6b6b; }
+.management-screen { background: var(--rg-bg) !important; }
+.management-screen .rg-card { background: var(--rg-card) !important; border: 1px solid var(--rg-line) !important; border-radius: 8px !important; box-shadow: none !important; color: var(--rg-text); }
+.management-screen .rg-card :is(h2, h3, h4, summary), .management-screen .migration-title { color: var(--rg-text) !important; }
+.management-screen table { background: var(--rg-card); }
+.management-screen th { background: var(--rg-bg) !important; color: var(--rg-text) !important; }
+html:not(.pos-night-mode) .management-screen button.rg-primary { background: var(--rg-blue) !important; border: 1px solid var(--rg-blue) !important; color: #fff !important; box-shadow: none !important; }
+html:not(.pos-night-mode) .management-screen button.rg-danger { background: #c62828 !important; border: 1px solid #c62828 !important; color: #fff !important; box-shadow: none !important; }
+/* セルフレジ・客用画面では画面内の通知も隠す */
+.rg-quiet .haru-notif-toast-wrap { display: none !important; }
+
+/* ---- 管理画面の色をそろえる（緑＋白、削除・注意だけ赤） ---- */
+:root, .pos-night-mode { --rg-blue: #2e7d32; }
+.management-screen .input-form { background: var(--rg-card); border-color: var(--rg-line); }
+.management-screen .rg-ink { color: var(--rg-text) !important; }
+#gdrive-sync-indicator-block { margin-bottom: 12px !important; }
+html:not(.pos-night-mode) .management-screen button.rg-sub { background: #fff !important; border: 1px solid #b0bec5 !important; color: #37474f !important; box-shadow: none !important; }
+.management-screen td button { margin-top: 2px; margin-bottom: 2px; white-space: nowrap; }
+#timecard-screen h3 { margin: 14px 0 8px; }
+html:not(.pos-night-mode) #sales-mgmt-screen { --rg-card: #f3faf4; }
+#sales-mgmt-screen .hs-070 { align-items: flex-start; }
+/* 退勤・業務終了は赤の塗りつぶし＋白文字 */
+html:not(.pos-night-mode) .management-screen button.hs-015.hs-015,
+html:not(.pos-night-mode) .management-screen #btn-close-business { background: #c62828 !important; border: 1px solid #c62828 !important; color: #fff !important; }
+html:not(.pos-night-mode) .management-screen #btn-close-business:disabled { opacity: .5; }
+
+/* ===== 配色の統一（色だけ。ダークモードは対象外） ===== */
+html:not(.pos-night-mode) body .management-screen { background: #EAF4EC !important; }
+html:not(.pos-night-mode) body .management-screen .rg-card, html:not(.pos-night-mode) body .management-screen .input-form, html:not(.pos-night-mode) body .management-screen table, html:not(.pos-night-mode) body .management-screen thead th, html:not(.pos-night-mode) body .management-screen tbody td { background-color: #FFFFFF !important; border-color: #DCE5DE !important; }
+html:not(.pos-night-mode) body .management-screen button.rg-primary, html:not(.pos-night-mode) body .management-screen button.select-btn, html:not(.pos-night-mode) body .management-screen button.hs-015.hs-015 { background: #338A53 !important; color: #FFFFFF !important; border-color: #338A53 !important; }
+html:not(.pos-night-mode) body .management-screen button.rg-danger, html:not(.pos-night-mode) body .management-screen button.del-btn, html:not(.pos-night-mode) body .management-screen button.hs-015.hs-015.rg-danger, html:not(.pos-night-mode) body .management-screen #btn-close-business { background: #D9534F !important; color: #FFFFFF !important; border-color: #D9534F !important; }
+html:not(.pos-night-mode) body .management-screen button[onclick^="edit"] { background: #F0F5F1 !important; color: #334155 !important; border-color: #C5D3C9 !important; }
+html:not(.pos-night-mode) body .management-screen .custom-genre-chip { background: #D8EFE0 !important; color: #1E5631 !important; border-color: #B5DCC2 !important; }
+html:not(.pos-night-mode) body .management-screen .custom-genre-chip button { color: #1E5631 !important; background-color: transparent !important; }
+html:not(.pos-night-mode) body .management-screen td[style*="0066cc"], html:not(.pos-night-mode) body .management-screen td[style*="0, 102, 204"] { color: #1D6F8A !important; }
+html:not(.pos-night-mode) body .management-screen td span[style*="color:red"], html:not(.pos-night-mode) body .management-screen td span[style*="color: red"] { color: #C53030 !important; }
+html:not(.pos-night-mode) body .management-screen td span[style*="#888"], html:not(.pos-night-mode) body .management-screen td span[style*="136, 136, 136"] { color: #94A3B8 !important; }
+html:not(.pos-night-mode) body #migration-anchor-nav { background: #EAF4EC !important; border-color: #DCE5DE !important; }
+html:not(.pos-night-mode) body #migration-anchor-nav .migration-anchor-btn { background: #F0F5F1 !important; color: #1E5631 !important; border-color: #C5D3C9 !important; }
+html:not(.pos-night-mode) body #migration-anchor-nav .migration-anchor-btn.active, html:not(.pos-night-mode) body #migration-anchor-nav .migration-anchor-btn.mgr-nav-on { background: #338A53 !important; color: #FFFFFF !important; border-color: #338A53 !important; }
+
+/* レシートの上のテイクアウト／イートイン */
+#hu-dine { display: flex; gap: 6px; padding: 6px; flex-shrink: 0; }
+#hu-dine[hidden] { display: none; }
+#hu-dine button { flex: 1; min-height: 44px; font-size: 15px; font-weight: bold; border: 2px solid #338A53; border-radius: 8px; background: #FFFFFF; color: #338A53; cursor: pointer; }
+#hu-dine button[aria-pressed="true"] { background: #338A53; color: #FFFFFF; }
+
+/* ===== タイムカード画面：ミントの背景に白い表を浮かせる（ダークモードは対象外） ===== */
+html:not(.pos-night-mode) body #timecard-screen { background: #EAF4EC !important; }
+html:not(.pos-night-mode) body #timecard-screen table { background: #FFFFFF !important; border-collapse: separate !important; border-spacing: 0 !important; border: 1px solid #DCE5DE !important; border-radius: 8px !important; box-shadow: 0 2px 6px rgba(0,0,0,0.04) !important; overflow: hidden; }
+html:not(.pos-night-mode) body #timecard-screen th, html:not(.pos-night-mode) body #timecard-screen td { border-style: solid !important; border-color: #DCE5DE !important; border-width: 0 1px 1px 0 !important; }
+html:not(.pos-night-mode) body #timecard-screen th:last-child, html:not(.pos-night-mode) body #timecard-screen td:last-child { border-right-width: 0 !important; }
+html:not(.pos-night-mode) body #timecard-screen tbody tr:last-child td { border-bottom-width: 0 !important; }
+html:not(.pos-night-mode) body #timecard-screen th { background: #F4F8F5 !important; }
+html:not(.pos-night-mode) body #timecard-screen td { background: #FFFFFF !important; }
+html:not(.pos-night-mode) body #timecard-screen td button:not(.rg-danger):not(.del-btn) { background: #F1F5F2 !important; color: #334155 !important; border: 1px solid #C5D3C9 !important; box-shadow: none !important; }
+
+/* 商品ごとのテイクアウト／イートイン */
+#hu-dine { flex-wrap: wrap; max-height: 35vh; overflow-y: auto; }
+#hu-dine button.hu-item { flex: 1 0 100%; min-height: 36px; font-size: 13px; text-align: left; padding: 4px 10px; border-width: 1px; }

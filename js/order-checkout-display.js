@@ -408,6 +408,46 @@ function getReceiptNumberSafe(record) {
     return fallbackKey ? String(record[fallbackKey]) : '';
 }
 
+// ---- 注文の呼び出し（不在なら放送して次の番号を呼ぶ） ----
+function showOrderCallMessage(text) {
+    const old = document.getElementById('order-call-message');
+    if (old) old.remove();
+    const el = document.createElement('div');
+    el.id = 'order-call-message';
+    el.style.cssText = 'position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); z-index:2147483200; width:min(520px,90vw); background:#263238; color:#fff; border-radius:16px; padding:28px; font-size:24px; font-weight:bold; text-align:center;';
+    el.textContent = text;
+    el.onclick = () => el.remove();
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 8000);
+}
+
+function callOrderNumber(orderId) {
+    const record = getOrderById(orderId);
+    if (!record || !record.callNumber) return;
+    showOrderCallMessage(`呼び出し番号 ${record.callNumber}番のお客様、お待たせしました`);
+    if (typeof speak === 'function') speak(`よびだしばんごう、 ${record.callNumber}ばん の おきゃくさま、 おまたせ しました`);
+}
+
+function skipAbsentOrder(orderId) {
+    const record = getOrderById(orderId);
+    if (!record || !record.callNumber) return;
+    // 不在の注文は消さずに残す（戻ってきたら「呼び出す」で呼べる）
+    record.absent = true;
+    upsertOrderInQueue(record);
+    broadcastOrderEvent({ action: 'upsert', record });
+
+    const waiting = getOrderQueue()
+        .filter(r => r.callNumber && r.orderId !== orderId && !r.absent)
+        .sort((a, b) => a.callNumber - b.callNumber);
+    const next = waiting.find(r => r.callNumber > record.callNumber) || waiting[0];
+
+    const message = `${record.callNumber}番のお客様はいらっしゃいませんでしたので次のお客様をお呼びします`;
+    let voice = `${record.callNumber}ばん の おきゃくさま は いらっしゃいません でした ので、 つぎの おきゃくさま を および します。`;
+    if (next) voice += ` よびだしばんごう、 ${next.callNumber}ばん の おきゃくさま`;
+    showOrderCallMessage(message + (next ? `（次は ${next.callNumber}番）` : '（お待ちの注文はありません）'));
+    if (typeof speak === 'function') speak(voice);
+}
+
 function buildOrderCardInnerHTML(record) {
     const orderId = record.orderId;
     const allItems = Array.isArray(record.cartSnapshot) ? record.cartSnapshot : [];
@@ -432,7 +472,7 @@ function buildOrderCardInnerHTML(record) {
         <div class="order-checkout-home-block-timer" style="position:absolute; top:6px; right:8px; font-size:11px; color:#e65100; font-family:monospace;">00:00</div>
         <div class="order-checkout-home-block-title" style="font-weight:bold; color:#e65100; margin-top:2px;">🍽️ ご注文</div>
         <div class="order-checkout-home-block-sub" style="font-size:11px; color:#8d6e63; margin:4px 0;">${safe(record.date || '')}　担当: ${safe(record.clerk || '')}</div>
-        ${record.callNumber ? `<div class="order-checkout-home-block-call-no" style="font-size:13px; font-weight:bold; color:#c62828; background:rgba(255,255,255,0.5); border-radius:6px; padding:2px 6px; display:inline-block; margin-bottom:6px;">🔔 呼び出し番号 ${String(record.callNumber).padStart(3, '0')}</div>` : ''}
+        ${record.callNumber ? `<div class="order-checkout-home-block-call-no" style="font-size:13px; font-weight:bold; color:#c62828; background:rgba(255,255,255,0.5); border-radius:6px; padding:2px 6px; display:inline-block; margin-bottom:6px;">🔔 呼び出し番号 ${String(record.callNumber).padStart(3, '0')}</div><div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:6px;" onpointerdown="event.stopPropagation()"><button type="button" onclick="event.stopPropagation(); callOrderNumber('${orderId}')" style="padding:6px 10px; border:0; border-radius:8px; background:#2e7d32; color:#fff; font-weight:bold;">📢 呼び出す</button><button type="button" onclick="event.stopPropagation(); skipAbsentOrder('${orderId}')" style="padding:6px 10px; border:0; border-radius:8px; background:#546e7a; color:#fff; font-weight:bold;">いらっしゃらない → 次を呼ぶ</button></div>` : ''}
         <div class="order-checkout-home-block-items" style="font-size:13px; color:#333;">${itemsHtml}</div>
         <div class="order-checkout-home-block-total" style="display:flex; justify-content:space-between; font-weight:bold; margin-top:6px; border-top:1px dashed #ffb74d; padding-top:4px; color:#e65100;">
             <span>合計</span><span>¥${(record.total || 0).toLocaleString()}</span>

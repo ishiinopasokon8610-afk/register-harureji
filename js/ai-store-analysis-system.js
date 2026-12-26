@@ -64,6 +64,16 @@ const AI_ANALYSIS_TEMPLATES = [
     label: '📉 売上減少の要因分析',
     prompt: '直近7日間と直近30日間のデータを比較し、売上や取引件数が落ち込んでいる場合はその要因を推測し、改善のための対策案を簡潔に提案してください。',
     periods: ['week', 'month']
+  },
+  {
+    label: '🚻 性別の分析',
+    prompt: '直近30日間の性別内訳（件数・売上・客単価・よく買う商品）から、性別ごとの購買傾向と、売上を伸ばす施策を簡潔に提案してください。性別が未入力の取引が多い場合は、そのことも伝えてください。',
+    periods: ['month']
+  },
+  {
+    label: '🎂 年齢層の分析',
+    prompt: '直近30日間の年齢層内訳（件数・売上・客単価・よく買う商品）から、年齢層ごとの購買傾向と、売上を伸ばす施策を簡潔に提案してください。年齢層が未入力の取引が多い場合は、そのことも伝えてください。',
+    periods: ['month']
   }
 ];
 
@@ -94,7 +104,7 @@ function inferPeriodsFromQuestion(text) {
   const periods = [];
   if (/今日|本日|時間帯|さっき|いま|現在|午前|午後|夕方|夜/.test(q)) periods.push('today');
   if (/今週|週間|7日|先週|比較/.test(q)) periods.push('week');
-  if (/今月|月間|30日|先月|全体|傾向|売れ筋|不振|客単価|リピーター|曜日|品揃え|売上/.test(q)) periods.push('month');
+  if (/今月|月間|30日|先月|全体|性別|男性|女性|年齢|年代|傾向|売れ筋|不振|客単価|リピーター|曜日|品揃え|売上/.test(q)) periods.push('month');
   if (/会員|ランク/.test(q) && periods.length === 0) return [];
   return periods.length > 0 ? periods : ['month'];
 }
@@ -159,8 +169,35 @@ function summarizeHistoryPeriod(list, allProducts) {
     人気商品トップ10: topProducts,
     販売数が少ない商品: slowProducts,
     曜日別取引件数: dowSummary,
-    時間帯別取引件数: activeHours || '取引なし'
+    時間帯別取引件数: activeHours || '取引なし',
+    性別内訳: summarizeByCustomerType(list, typeof getGenderLabelForItem === 'function' ? getGenderLabelForItem : null),
+    年齢層内訳: summarizeByCustomerType(list, typeof getAgeBracketLabelForItem === 'function' ? getAgeBracketLabelForItem : null)
   };
+}
+
+// 性別・年齢層ごとの件数・売上・客単価・よく買う商品（分け方は売上分析画面と同じ）
+function summarizeByCustomerType(list, getLabel) {
+  const groups = {};
+  list.forEach(rec => {
+    const label = (typeof getLabel === 'function' && getLabel(rec)) || '未入力';
+    const g = groups[label] || (groups[label] = { count: 0, revenue: 0, items: {} });
+    g.count++;
+    g.revenue += Number(rec.total || rec.amount || 0) || 0;
+    (Array.isArray(rec.cartSnapshot) ? rec.cartSnapshot : []).forEach(i => {
+      if (!i || !i.name || Number(i.price) < 0) return;
+      g.items[i.name] = (g.items[i.name] || 0) + (Number(i.qty) || 1);
+    });
+  });
+  const result = {};
+  Object.entries(groups).forEach(([label, g]) => {
+    result[label] = {
+      取引件数: g.count,
+      売上合計: Math.round(g.revenue),
+      客単価: Math.round(g.revenue / g.count),
+      よく買う商品: Object.entries(g.items).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([n, q]) => n + ':' + q + '点')
+    };
+  });
+  return result;
 }
 
 function isSameLocalDay(t, now) {

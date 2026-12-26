@@ -315,6 +315,7 @@
 
     /* ---------- 商品の追加・変更 ---------- */
     function addProduct(prod) {
+        if (window.haruShow) prod = window.haruShow(prod);
         const price = Number(prod.price) || 0;
         const taxRate = (prod.taxRate === undefined || prod.taxRate === null) ? 10 : prod.taxRate;
         const ex = S.items.find(i => i.jan === String(prod.jan) && i.price === price);
@@ -560,7 +561,7 @@
                 const b = document.createElement('button');
                 b.type = 'button';
                 b.style.cssText = 'border:2px solid #9fb3c8;background:#f5f9ff;border-radius:12px;padding:12px 8px;font-size:15px;font-weight:700;cursor:pointer;color:#1f2933;';
-                b.innerHTML = `${esc(p.name)}<br><small style="font-weight:400;">${yen(p.price)}</small>`;
+                b.innerHTML = `${esc(p.name)}<br><small style="font-weight:400;">${yen((window.haruShow ? window.haruShow(p) : p).price)}</small>`;
                 b.addEventListener('click', () => { addProduct(p); });
                 box.appendChild(b);
             });
@@ -1427,9 +1428,10 @@
         fit(custBtn);
 
         // 色：style.css は「2番目の .large ボタン」を青くする指定のため、ボタンの順番が変わると
-        // 色が入れ替わってしまう。順番に関係なく、客用画面＝緑、セルフレジ＝青 に固定する。
-        custBtn.style.setProperty('background', 'linear-gradient(to bottom, #4caf50, #388e3c)');
-        custBtn.style.setProperty('border-color', '#2e7d32');
+        // 色が入れ替わってしまう。順番に関係なく、客用画面もセルフレジも青に固定する。
+        custBtn.style.setProperty('background', 'linear-gradient(to bottom, #2196f3, #1565c0)', 'important');
+        custBtn.style.setProperty('border-color', '#0d47a1', 'important');
+        custBtn.style.setProperty('color', '#ffffff', 'important');
 
         // ホームのボタン表の2列を、同じ幅（1fr 1fr）にそろえる。
         // 上の行・下の行・客用画面／セルフレジで列の位置を一致させるため。

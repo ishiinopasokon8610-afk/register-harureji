@@ -99,7 +99,7 @@ function closeManagerAuth() {
 function verifyManagerAuth() {
     const inputEl = document.getElementById('manager-auth-input');
     if (!inputEl) return;
-    const val = inputEl.value.trim();
+    const val = inputEl.value.normalize('NFKC').trim(); // 全角の数字も半角にそろえる
 
     const managerClerk = typeof clerks !== 'undefined' ? clerks.find(c => c.name === '店長') : null;
     const isMatch = (managerClerk && managerClerk.barcode && managerClerk.barcode === val) || 
@@ -244,14 +244,14 @@ function closeHistoryAuth() {
 function verifyHistoryAuth() {
     const inputEl = document.getElementById('history-auth-input');
     if (!inputEl) return;
-    const val = inputEl.value.trim();
+    const val = inputEl.value.normalize('NFKC').trim(); // 全角の数字も半角にそろえる
     
     if (!val) {
         if (typeof playSound === 'function') playSound('error');
         return;
     }
 
-    const matchedClerk = typeof clerks !== 'undefined' ? clerks.find(c => c.barcode === val) : null;
+    const matchedClerk = typeof clerks !== 'undefined' ? clerks.find(c => String(c.barcode).normalize('NFKC') === val) : null;
 
     if (matchedClerk) {
         if (typeof playSound === 'function') playSound('success');
@@ -333,7 +333,7 @@ function pruneExpiredTimecards() {
 function handleTimecardStamp(type = null) {
     const input = document.getElementById('tc-barcode-input');
     if (!input) return;
-    const barcode = input.value.trim();
+    const barcode = input.value.normalize('NFKC').trim();
     const msgEl = document.getElementById('tc-status-msg');
 
     if (!barcode) {
@@ -345,7 +345,7 @@ function handleTimecardStamp(type = null) {
         return;
     }
 
-    const matchedClerk = typeof clerks !== 'undefined' ? clerks.find(c => c.barcode === barcode) : null;
+    const matchedClerk = typeof clerks !== 'undefined' ? clerks.find(c => String(c.barcode).normalize('NFKC') === barcode) : null;
     if (!matchedClerk) {
         if (typeof playSound === 'function') playSound('error');
         if (msgEl) {
@@ -829,6 +829,12 @@ function applyImportedDataObject(dataObj, options) {
 
     if (options.silent) {
         if (options.reload !== false) location.reload();
+        return;
+    }
+
+    // 起動時の自動読み込み：画面を読み込み直さず、そのまま使えるようにする
+    if (dataObj.autoRestore === true) {
+        if (typeof applyShopLogo === 'function') applyShopLogo();
         return;
     }
 

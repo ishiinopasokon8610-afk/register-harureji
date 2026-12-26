@@ -304,7 +304,7 @@ function ensureNightModeStyle() {
         /* ページの土台（隙間から見える部分）を暗くする */
         html.pos-night-mode,
         html.pos-night-mode body {
-            background: #121212 !important;
+            background: #1e1e1e !important;
         }
 
         /* 【v10で追加】ライトモード版。ページの土台を確実に白にする */
@@ -656,11 +656,11 @@ const NM_FORCE_PALETTE = {
 // と両立しづらいため、セレクタで名指しして除外する方式にした。
 // 【v14で追加】ホーム画面の4秒長押しバー（home-automation-blocks.js）も
 // 全く同じ「色そのものに意味がある」要素なので、同様に除外対象へ追加した。
-const NM_ALWAYS_IGNORE_SELECTORS = ['.customer-longpress-bar', '.customer-longpress-indicator', '#home-longpress-progress-bar', '#home-longpress-progress-track', '#customer-home-back-progress', '.modal-overlay', '#register-screen button[onclick^="openCheckout"]'];   // お会計ボタンは、どのモードでも緑のまま
+const NM_ALWAYS_IGNORE_SELECTORS = ['[id^="analytics-tab-"]', '#home-screen button[onclick*="openCustomerScreen"]', '#home-self-checkout-btn', '.customer-longpress-bar', '.customer-longpress-indicator', '#home-longpress-progress-bar', '#home-longpress-progress-track', '#customer-home-back-progress', '.modal-overlay', '#register-screen button[onclick^="openCheckout"]'];   // お会計ボタンは、どのモードでも緑のまま
 
 // お客様用レシート（表示・印刷・画像保存）は、どのモードでも白背景・黒文字のまま。
 // 中身の要素すべてを対象外にするため、祖先を見て判定する。
-const NM_IGNORE_SUBTREE_SELECTORS = ['#receipt-capture-area', '#print-receipt-content', '#migration-anchor-nav', '#customer-notice-bar'];   // お知らせの帯は、設定した文字色のまま表示する   // 【v16】データ管理のサイドバーは、下の固定CSSで色を決める（走査待ちの点滅を防ぐ）
+const NM_IGNORE_SUBTREE_SELECTORS = ['#haru-lang-box', '#receipt-capture-area', '#print-receipt-content', '#migration-anchor-nav', '#customer-notice-bar'];   // お知らせの帯は、設定した文字色のまま表示する   // 【v16】データ管理のサイドバーは、下の固定CSSで色を決める（走査待ちの点滅を防ぐ）
 
 // 【v17で追加】レジの会計時に出る「お客様について」（性別・年齢層を選ぶ）画面の
 // ボタンは、ダークモードでも元の色のまま表示する。画面の中身は元のHTMLが
@@ -711,6 +711,16 @@ function isNightModeIgnoredElement(el) {
     return NM_ALWAYS_IGNORE_SELECTORS.some(sel => {
         try { return el.matches(sel); } catch (e) { return false; }
     });
+}
+
+// 色味のない濃いグレーの背景かどうか（透明・半透明は除く）
+function isDarkGrayBackground(color) {
+    const m = String(color).match(/rgba?\(([^)]+)\)/);
+    if (!m) return false;
+    const p = m[1].split(/[ ,\/]+/).filter(Boolean).map(Number);
+    if (p.length > 3 && p[3] < 0.9) return false;
+    const rgb = p.slice(0, 3), max = Math.max(...rgb), min = Math.min(...rgb);
+    return max <= 52 && max - min <= 16;
 }
 
 // 要素1つを判定し、必要なら色を上書きする・戻す。
@@ -779,7 +789,9 @@ function classifyElementForNightMode(el) {
     const bgImageIsPlain = currentForceMode === 'dark'
         ? isPlainLightBackgroundImage(cs.backgroundImage)
         : isPlainDarkBackgroundImage(cs.backgroundImage);
-    const needsBgOverride = bgColorIsPlain || bgImageIsPlain;
+    // 濃いグレーの背景も #1e1e1e にそろえて、画面ごとの色の差をなくす（ボタンの色は変えない）
+    const needsBgOverride = bgColorIsPlain || bgImageIsPlain ||
+        (currentForceMode === 'dark' && !el.closest('button') && isDarkGrayBackground(cs.backgroundColor));
     const needsTextOverride = currentForceMode === 'dark'
         ? isPlainDarkText(cs.color)
         : isPlainLightText(cs.color);

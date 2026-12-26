@@ -474,16 +474,20 @@
         Object.keys(ws).forEach(a => { if (a[0] !== '!' && ws[a].t === 'n') ws[a].z = '#,##0'; });
         return ws;
     }
-    function downloadXlsx(r) {
-        if (typeof XLSX === 'undefined') return false;
-        try {
+    function xlsxBlob(r) {
+        if (typeof XLSX === 'undefined') return null;
             const wb = XLSX.utils.book_new();
             XLSX.utils.book_append_sheet(wb, sheetOf(csvRows(r, 'settle')), '精算レシート');
             XLSX.utils.book_append_sheet(wb, sheetOf(csvRows(r, 'terminal')), '決済端末日計');
             XLSX.utils.book_append_sheet(wb, sheetOf(csvRows(r, 'items')), '部門別・商品別');
             const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-            downloadBlob(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), '日報_' + r.date + '.xlsx');
-            return true;
+            return new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    }
+    function downloadXlsx(r) {
+        try {
+            const b = xlsxBlob(r);
+            if (b) downloadBlob(b, '日報_' + r.date + '.xlsx');
+            return !!b;
         } catch (e) { console.warn('Excelの作成に失敗しました:', e); return false; }
     }
     // Excelが作れない時（オフラインでライブラリが読めない等）は、CSVで代わりに保存する
@@ -630,13 +634,168 @@
             c.toBlob(b => { if (b) downloadBlob(b, RECEIPTS[which].file + '_' + r.date + '.png'); res(); }, 'image/png');
         }));
     }
-    function downloadAllPngs(r) {
-        return ['settle', 'terminal', 'items'].reduce((p, w) => p
-            .then(() => downloadPng(r, w))
-            .then(() => new Promise(res => setTimeout(res, 500))), Promise.resolve())
-            .catch(e => console.warn('レシート写真の保存に失敗しました:', e));
+    // ---------- フォルダにまとめて保存 ----------
+    // 保存フォルダを選んである時：その中に毎回新しい「haru日報日付_担当」フォルダを作って保存
+    // 選んでいない・使えない時：同じ中身のフォルダが入ったZIPを1つダウンロード
+    const ROOT = 'haru日報';
+    const safeName = s => String(s).replace(/[\\\/:*?"<>|]/g, '_').replace(/[. ]+$/, '');
+    const folderOf = r => ROOT + r.date + (r.closedBy ? '_' + safeName(r.closedBy) : '');
+
+    function savedHandle() {
+        return (typeof receiptDirectoryHandle !== 'undefined' && receiptDirectoryHandle) ||
+            (typeof savedDirectoryHandle !== 'undefined' && savedDirectoryHandle) || null;
+    }
+    // 許可の確認は、ボタンを押した直後でないと出せないので、保存処理の一番最初に呼ぶ
+    async function getDir() {
+        const h = savedHandle();
+        if (!h) return null;
+        try {
+            if (await h.queryPermission({ mode: 'readwrite' }) === 'granted') return h;
+            if (await h.requestPermission({ mode: 'readwrite' }) === 'granted') return h;
+        } catch (e) { console.warn('保存フォルダを使えません:', e); }
+        return null;
+    }
+    async function chooseFolder() {
+        if (!window.showDirectoryPicker) { toast('このブラウザはフォルダ指定に対応していないので、ZIPでダウンロードします'); return; }
+        try {
+            const h = await window.showDirectoryPicker({ mode: 'readwrite' });
+            receiptDirectoryHandle = savedDirectoryHandle = h;
+            if (typeof saveHandleToIndexedDB === 'function') saveHandleToIndexedDB(h);
+            toast('保存フォルダを「' + h.name + '」にしました');
+        } catch (e) { /* 選ぶのをやめた */ }
+    }
+    // 同じ名前のフォルダがもうある時は、上書きせずに _2、_3 … の新しいフォルダにする
+    async function newFolderName(dir, base) {
+        for (let i = 1; ; i++) {
+            const name = i === 1 ? base : base + '_' + i;
+            try { await dir.getDirectoryHandle(name); }
+            catch (e) {
+                if (e.name === 'NotFoundError') return name;
+                if (e.name !== 'TypeMismatchError') throw e;
+            }
+        }
+    }
+    async function writeFiles(dir, files) {
+        const folders = {};
+        for (const f of files) {
+            const [folder, name] = f.path.split('/');
+            if (!folders[folder]) folders[folder] = await dir.getDirectoryHandle(await newFolderName(dir, folder), { create: true });
+            const w = await (await folders[folder].getFileHandle(name, { create: true })).createWritable();
+            await w.write(f.blob);
+            await w.close();
+        }
     }
 
+    // 圧縮なしのZIPを作る（外部ライブラリ不要なので、オフラインでも動く）
+    const CRC = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
+    async function makeZip(files) {
+        const enc = new TextEncoder(), body = [], central = [];
+        const now = new Date();
+        const time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+        const date = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+        let offset = 0, centralSize = 0;
+        for (const f of files) {
+            const data = new Uint8Array(await f.blob.arrayBuffer());
+            const name = enc.encode(f.path);
+            let c = 0xffffffff;
+            for (let i = 0; i < data.length; i++) c = CRC[(c ^ data[i]) & 255] ^ (c >>> 8);
+            c = (c ^ 0xffffffff) >>> 0;
+            const local = new DataView(new ArrayBuffer(30));
+            [[0, 0x04034b50, 4], [4, 20, 2], [6, 0x0800, 2], [10, time, 2], [12, date, 2], [14, c, 4], [18, data.length, 4], [22, data.length, 4], [26, name.length, 2]]
+                .forEach(x => local[x[2] === 4 ? 'setUint32' : 'setUint16'](x[0], x[1], true));
+            const cen = new DataView(new ArrayBuffer(46));
+            [[0, 0x02014b50, 4], [4, 20, 2], [6, 20, 2], [8, 0x0800, 2], [12, time, 2], [14, date, 2], [16, c, 4], [20, data.length, 4], [24, data.length, 4], [28, name.length, 2], [42, offset, 4]]
+                .forEach(x => cen[x[2] === 4 ? 'setUint32' : 'setUint16'](x[0], x[1], true));
+            body.push(local.buffer, name, data);
+            central.push(cen.buffer, name);
+            offset += 30 + name.length + data.length;
+            centralSize += 46 + name.length;
+        }
+        const end = new DataView(new ArrayBuffer(22));
+        end.setUint32(0, 0x06054b50, true);
+        end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+        end.setUint32(12, centralSize, true); end.setUint32(16, offset, true);
+        return new Blob(body.concat(central, [end.buffer]), { type: 'application/zip' });
+    }
+
+    // 1件分の日報ファイル（Excel＋レシート写真3枚）を作る
+    async function reportFiles(r) {
+        const base = folderOf(r) + '/', files = [];
+        let book = null;
+        try { book = xlsxBlob(r); } catch (e) { console.warn('Excelの作成に失敗しました:', e); }
+        if (book) files.push({ path: base + '日報_' + r.date + '.xlsx', blob: book });
+        else files.push({ path: base + '日報_' + r.date + '.csv', blob: new Blob(['\ufeff' + csvText(r, 'all')], { type: 'text/csv;charset=utf-8' }) });
+        for (const w of Object.keys(RECEIPTS)) {
+            try {
+                const c = await renderPng(r, w);
+                const b = await new Promise(res => c.toBlob(res, 'image/png'));
+                if (b) files.push({ path: base + RECEIPTS[w].file + '_' + r.date + '.png', blob: b });
+            } catch (e) { console.warn('レシート写真の作成に失敗しました:', e); }
+        }
+        return files;
+    }
+    async function deliver(dirPromise, files, zipName) {
+        const dir = await dirPromise;
+        if (dir) {
+            try { await writeFiles(dir, files); toast('「' + dir.name + '」の中にフォルダを作って保存しました'); return; }
+            catch (e) { console.warn('フォルダに書き込めないので、ZIPにします:', e); }
+        }
+        downloadBlob(await makeZip(files), zipName);
+        toast('「' + zipName + '」をダウンロードしました');
+    }
+    function toast(text) {
+        let t = document.getElementById('drs-toast');
+        if (!t) {
+            t = document.createElement('div');
+            t.id = 'drs-toast';
+            t.style.cssText = 'position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:2147483000;background:#1b5e20;color:#fff;padding:10px 18px;border-radius:8px;font-size:15px;max-width:92vw;';
+            document.body.appendChild(t);
+        }
+        t.textContent = text;
+        t.style.display = 'block';
+        clearTimeout(t._timer);
+        t._timer = setTimeout(() => { t.style.display = 'none'; }, 6000);
+    }
+    function saveOne(r) {
+        const dir = getDir();
+        toast('日報を作っています…');
+        return reportFiles(r).then(files => deliver(dir, files, folderOf(r) + '.zip'))
+            .catch(e => { console.warn(e); toast('日報の保存に失敗しました'); });
+    }
+    let savingAll = false;
+    async function saveAllPast() {
+        if (savingAll) return;
+        savingAll = true;
+        try {
+            const dirPromise = getDir();
+            const reports = loadReports(), values = [];
+            availableDates().forEach(d => {
+                const day = reports[d.key];
+                if (d.saved && day && day.byStaff) Object.keys(day.byStaff).forEach(n => values.push(d.key + '|' + n));
+                else values.push(d.key);
+            });
+            if (!values.length) { toast('保存できる日報がまだありません'); return; }
+            const files = [];
+            for (let i = 0; i < values.length; i++) {
+                const msg = '過去の日報を作っています… ' + (i + 1) + ' / ' + values.length;
+                setMsg(msg); toast(msg);
+                (await reportFiles(reportFor(values[i]))).forEach(f => files.push(f));
+            }
+            await deliver(dirPromise, files, ROOT + 'まとめ_' + dateKeyOf(new Date()) + '.zip');
+            setMsg('全部の日報を保存しました');
+        } catch (e) { console.warn(e); toast('まとめて保存に失敗しました'); }
+        finally { savingAll = false; }
+    }
+
+    // ---------- 業務終了時（sales-mgmt.js の performCloseBusiness から呼ばれる） ----------
+    // 「レジ締レシート」の画像は bundle.js 側で作るので、できあがったら受け取って同じフォルダに入れる
+    let closeShotResolve = null;
+    window.dailyReportAddCloseShot = function (blob) {
+        if (!closeShotResolve) return false;
+        closeShotResolve(blob);
+        closeShotResolve = null;
+        return true;
+    };
     // ---------- 業務終了時（sales-mgmt.js の performCloseBusiness から呼ばれる） ----------
     window.dailyReportOnClose = function (diff) {
         const now = new Date();
@@ -647,8 +806,17 @@
         if (typeof diff === 'number' && o.counted !== undefined) o.diff = diff;
         const r = buildReport(key, o);
         saveReport(r);
-        downloadBook(r);
-        setTimeout(() => downloadAllPngs(r), 900);   // Excelと一緒に、レシート写真3枚も必ず保存する
+        const dir = getDir();
+        const shot = new Promise(resolve => {
+            closeShotResolve = resolve;
+            setTimeout(() => resolve(null), 20000);   // 画像が作れなくても、日報は保存する
+        });
+        toast('日報を作っています…このまま少し待ってください');
+        Promise.all([reportFiles(r), shot]).then(x => {
+            const files = x[0];
+            if (x[1]) files.push({ path: folderOf(r) + '/レジ締レシート_' + r.date + '.png', blob: x[1] });
+            return deliver(dir, files, folderOf(r) + '.zip');
+        }).catch(e => { console.warn('日報の保存に失敗しました:', e); toast('日報の保存に失敗しました。「過去の日報・再発行」から保存してください'); });
     };
 
     // ---------- 画面（売上管理画面のパネル／再発行ウィンドウ） ----------
@@ -732,16 +900,18 @@
         p.setAttribute('data-html2canvas-ignore', 'true');   // 精算レシートの写真には写さない
         p.innerHTML =
             '<h3>📑 日報・レシート（CSV／写真）</h3>' +
-            '<p class="drs-note">「本日の業務を終了」すると、Excel（xlsx）とレシート写真（3枚）が自動で保存されます。あとからいつでも再発行できます。</p>' +
+            '<p class="drs-note">「本日の業務を終了」すると、日報（Excel）とレシート写真が、1つのフォルダにまとめて自動保存されます。あとからいつでも再発行できます。</p>' +
             '<p class="drs-note" id="drs-refund-count"></p>' +
             '<div style="font-weight:700;margin:6px 0 2px;color:#222">決済端末の日計と照合（任意）</div>' +
             '<p class="drs-note">端末の日計（集計）レシートの金額を入れると、レジ側の売上と合っているか確認できます。</p>' +
             '<div id="drs-term-rows"></div>' +
             '<div class="drs-btns">' +
             '<button class="drs-btn sub" id="drs-open">🗂 過去の日報・再発行</button>' +
+            '<button class="drs-btn sub" id="drs-folder-panel">📁 保存フォルダを選ぶ</button>' +
             '</div>';
         screen.appendChild(p);
         document.getElementById('drs-open').onclick = () => openModal();
+        document.getElementById('drs-folder-panel').onclick = chooseFolder;
         refreshTerminalRows();
         return true;
     }
@@ -764,7 +934,9 @@
             '<button class="drs-btn" id="drs-xlsx">📊 Excel（全シート）</button>' +
             '<button class="drs-btn sub" id="drs-csv">📄 この分のCSV</button>' +
             '<button class="drs-btn sub" id="drs-csv-all">📄 全部入りCSV</button>' +
-            '<button class="drs-btn sub" id="drs-all">📦 すべて保存（Excel＋写真3枚）</button>' +
+            '<button class="drs-btn sub" id="drs-all">📦 この日をフォルダで保存</button>' +
+            '<button class="drs-btn" id="drs-past">🗃 過去の日報を全部保存</button>' +
+            '<button class="drs-btn sub" id="drs-folder">📁 保存フォルダを選ぶ</button>' +
             '</div></div>';
         document.body.appendChild(m);
         const tabs = document.getElementById('drs-tabs');
@@ -782,7 +954,9 @@
         document.getElementById('drs-xlsx').onclick = () => { const r = sel(); if (r) downloadBook(r); };
         document.getElementById('drs-csv').onclick = () => { const r = sel(); if (r) downloadCSV(r, curWhich); };
         document.getElementById('drs-csv-all').onclick = () => { const r = sel(); if (r) downloadCSV(r, 'all'); };
-        document.getElementById('drs-all').onclick = () => { const r = sel(); if (r) { downloadBook(r); setTimeout(() => downloadAllPngs(r), 600); } };
+        document.getElementById('drs-all').onclick = () => { const r = sel(); if (r) saveOne(r); };
+        document.getElementById('drs-past').onclick = saveAllPast;
+        document.getElementById('drs-folder').onclick = chooseFolder;
         document.addEventListener('keydown', e => { if (e.key === 'Escape' && m.style.display === 'flex') closeModal(); });
     }
     function setMsg(t) { const el = document.getElementById('drs-status'); if (el) el.textContent = t; }
@@ -859,5 +1033,5 @@
         if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
     }
 
-    window.__drs = { downloadXlsx: downloadXlsx, buildReport: buildReport, csvText: csvText, payKind: payKind, settleHTML: settleHTML, terminalHTML: terminalHTML, itemsHTML: itemsHTML };
+    window.__drs = { makeZip: makeZip, downloadXlsx: downloadXlsx, buildReport: buildReport, csvText: csvText, payKind: payKind, settleHTML: settleHTML, terminalHTML: terminalHTML, itemsHTML: itemsHTML };
 })();
