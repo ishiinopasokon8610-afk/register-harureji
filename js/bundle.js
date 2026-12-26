@@ -2229,6 +2229,7 @@ async function autoRestoreFromGoogleDriveOnLoad() {
         if (!res.ok) throw new Error(`Drive取得エラー: ${res.status}`);
         const dataObj = await res.json();
         if (typeof applyImportedDataObject === 'function') {
+            dataObj.autoRestore = true;   // 自動の読み込みは、再読み込みもメッセージもなし
             applyImportedDataObject(dataObj);
             console.info('Google Driveの最新データを自動で読み込みました。');
         }
@@ -9717,6 +9718,8 @@ haruBundle.add("mobile-notification-fix-system.js", function () {
     var URGENT_ICON = FILE_BASE + 'NotifyIconGeneratedAumid_14814948363342896378.png';
     var NOTIFY_SOUND_URL = FILE_BASE + encodeURIComponent('Windows Notify System Generic.wav');
     var DEFAULT_ICON = NORMAL_ICON;
+    // 通知の左の小さいマーク（Android）。透明な背景に白いレジの形の画像
+    var BADGE_ICON = 'data:image/png;base64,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';
     window.HARU_NOTIFICATION_ICONS = { normal: NORMAL_ICON, urgent: URGENT_ICON };
     var enabledCache;
     var lastChimeAt = 0;
@@ -9840,7 +9843,7 @@ haruBundle.add("mobile-notification-fix-system.js", function () {
     }
     function showOsNotification(title, body, iconUrl, urgent) {
         if (osPermission() !== 'granted') return;
-        var options = { body: body || '', icon: iconUrl || DEFAULT_ICON, badge: iconUrl || DEFAULT_ICON, vibrate: urgent ? [300, 100, 300, 100, 300] : [120, 60, 120] };
+        var options = { body: body || '', icon: iconUrl || DEFAULT_ICON, badge: BADGE_ICON, vibrate: urgent ? [300, 100, 300, 100, 300] : [120, 60, 120] };
         if (urgent) options.requireInteraction = true;
         try {
             if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) {
@@ -12058,7 +12061,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.114';
+const APP_VERSION = 'v3.0.115';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
