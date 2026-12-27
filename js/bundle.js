@@ -4309,8 +4309,8 @@ function openLanguageMenu() {
     const modal = document.getElementById('language-menu-modal');
     if (modal) {
         if (modal.parentNode !== document.body) document.body.appendChild(modal);
-        if (document.getElementById('seat-guide-overlay')) modal.style.setProperty('z-index', '2147483120', 'important');
-        else modal.style.removeProperty('z-index');
+        // 券売機・セルフレジ・席案内など、どの画面の上でも手前に出す
+        modal.style.setProperty('z-index', '2147483120', 'important');
         modal.style.display = 'flex';
     }
 }
@@ -12346,7 +12346,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.127';
+const APP_VERSION = 'v3.0.128';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
