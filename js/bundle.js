@@ -12349,7 +12349,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.122';
+const APP_VERSION = 'v3.0.123';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -25352,14 +25352,10 @@ haruBundle.add("seat-guide-call-system.js", function () {
     var pinBox = pinInp.parentNode;
     pinBox.style.cssText = 'font-size:13px';
     tpBlock.appendChild(pinBox);
+    // タッチパネルの枠はいつも一番上。並べ替えの順番で指定する（別の処理で動かすと、毎秒取り合いになる）
+    tpBlock.dataset.urgency = '-1';
     c.appendChild(tpBlock);
-    // タッチパネルの枠は、いつも一番上に置く（あとから上に差し込まれる枠があっても戻す）
-    var keepTop = function () {
-      var first = Array.prototype.filter.call(c.children, function (el) { return !el.classList.contains('top-bar') && !/^(STYLE|SCRIPT)$/.test(el.tagName); })[0];
-      if (first && first !== tpBlock) c.insertBefore(tpBlock, first);
-    };
-    keepTop();
-    setInterval(keepTop, 1000);
+
     var inp = b.querySelector('#sg-table-count');
     inp.value = String(parseInt(localStorage.getItem(COUNT_KEY), 10) || DEFAULT_TABLES);
     inp.addEventListener('change', function () {
