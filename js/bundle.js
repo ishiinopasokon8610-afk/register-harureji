@@ -12349,7 +12349,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.120';
+const APP_VERSION = 'v3.0.122';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -28076,6 +28076,31 @@ html.pos-night-mode body #hu-dine button[aria-pressed="true"] { background:#1b5e
             }, 250);
         } catch (e) { say('カメラを使えません。ブラウザのカメラ許可を確認してください', 'かめら が つかえません', false); }
     }
+    function pageUrl() { return 'https://ishiinopasokon8610-afk.github.io/customer-app/'; }
+    function openPage() { window.open(pageUrl(), '_blank', 'noopener'); }
+    // お客様に見せる画面。後ろの顧客一覧が見えないように、全面を塗りつぶす
+    function showPageQr() {
+        if ($('mqr-page')) return;
+        var d = document.createElement('div');
+        d.id = 'mqr-page';
+        d.style.cssText = 'position:fixed;inset:0;z-index:100080;background:#EAF4EC;color:#1E5631;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:16px;text-align:center;overflow:auto';
+        d.innerHTML = '<div style="font-size:26px;font-weight:900">会員登録はこちら</div><div>スマホのカメラで読み取ってください</div>' +
+            '<div class="q" style="background:#fff;padding:12px;border-radius:12px;width:min(320px,80vw,55vh)">QRを作っています…</div>' +
+            '<button type="button" style="padding:12px 40px;border:0;border-radius:8px;background:#338A53;color:#fff;font-weight:700">閉じる</button>';
+        document.body.appendChild(d);
+        d.querySelector('button').onclick = function () { d.remove(); };
+        var draw = function () {
+            var qr = window.qrcode(0, 'M');
+            qr.addData(pageUrl()); qr.make();
+            d.querySelector('.q').innerHTML = qr.createSvgTag({ scalable: true, margin: 2 });
+        };
+        if (window.qrcode) return draw();
+        var sc = document.createElement('script');
+        sc.src = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js';
+        sc.onload = draw;
+        sc.onerror = function () { d.querySelector('.q').textContent = 'QRを作れません。ネット接続を確認してください。'; };
+        document.head.appendChild(sc);
+    }
     setInterval(function () {
         var bar = document.querySelector('#customer-mgmt-screen .top-bar');
         if (bar && !$('mqr-btn')) {
@@ -28083,6 +28108,16 @@ html.pos-night-mode body #hu-dine button[aria-pressed="true"] { background:#1b5e
             b.id = 'mqr-btn'; b.type = 'button'; b.textContent = '📷 QRで会員登録';
             b.style.cssText = 'padding:8px 14px;border:0;border-radius:8px;background:#338A53;color:#fff;font-weight:700;cursor:pointer';
             b.onclick = open; bar.appendChild(b);
+            // 会員登録ページ用のボタンは、帯からはみ出さないように下の段に並べる
+            var row = document.createElement('div');
+            row.id = 'mqr-page-row';
+            row.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;justify-content:center;padding:10px';
+            bar.insertAdjacentElement('afterend', row);
+            [['mqr-page-btn', '🔗 会員登録ページを開く', openPage], ['mqr-show-btn', '📱 お客様用QRを表示', showPageQr]].forEach(function (x) {
+                var e = document.createElement('button');
+                e.id = x[0]; e.type = 'button'; e.textContent = x[1]; e.style.cssText = b.style.cssText; e.onclick = x[2];
+                row.appendChild(e);
+            });
         }
         // レジなどのバーコード欄にスキャナーで読んだ場合も登録する
         var o = window.fetchAndAddItem;
