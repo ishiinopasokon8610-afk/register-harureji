@@ -8826,9 +8826,9 @@ function tpHandleAutomationBarcodeLongPressComplete(index) {
         if (deleted) tpShowAutomationBarcodeDeletedToast();
     } else {
         disc.hideFromHome = true;
+        // saveDiscounts() を通すと更新時刻が付くので、同期で古い状態に戻されない
         try {
-            localStorage.setItem('pos_discounts', JSON.stringify(discountBarcodes));
-            if (typeof window.haruPosBackupNow === 'function') window.haruPosBackupNow();
+            saveDiscounts();
         } catch (e) {
             console.warn('自動化バーコードのアーカイブ設定の保存に失敗しました:', e);
         }
@@ -12346,7 +12346,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.126';
+const APP_VERSION = 'v3.0.127';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -22651,9 +22651,9 @@ function archiveDiscountBarcode(index) {
     const disc = discountBarcodes[index];
     if (!disc) return;
     disc.hideFromHome = true;
+    // saveDiscounts() を通すと更新時刻が付くので、同期で古い状態に戻されない
     try {
-        localStorage.setItem('pos_discounts', JSON.stringify(discountBarcodes));
-        if (typeof window.haruPosBackupNow === 'function') window.haruPosBackupNow();
+        saveDiscounts();
     } catch (e) {
         console.warn('自動化バーコードのアーカイブ設定の保存に失敗しました:', e);
     }
@@ -24040,6 +24040,9 @@ function closeAutomationBarcodeListOverlay() {
 function renderAutomationBarcodeListBox() {
     const box = document.getElementById('automation-barcode-list-box');
     if (!box) return;
+    // 描き直す前のスクロール位置を覚えておく（同じ表示モードの時だけ戻す）
+    const oldBody = box.querySelector('[data-view-mode]');
+    const keepScrollTop = (oldBody && oldBody.dataset.viewMode === automationBarcodeListViewMode) ? oldBody.scrollTop : 0;
     box.innerHTML = '';
     const archivedSet = getAutomationBarcodeQuicklistArchivedSet();
     const allItems = collectAutomationBarcodeItems();
@@ -24084,6 +24087,7 @@ function renderAutomationBarcodeListBox() {
     header.appendChild(closeBtn);
     const body = document.createElement('div');
     body.style.cssText = 'padding:14px 16px; overflow-y:auto; display:flex; flex-direction:column; gap:10px;';
+    body.dataset.viewMode = automationBarcodeListViewMode;
     if (!isArchivedView) {
         const hint = document.createElement('p');
         hint.style.cssText = 'margin:0 0 2px; font-size:11px; color:#aaa;';
@@ -24108,6 +24112,7 @@ function renderAutomationBarcodeListBox() {
     }
     box.appendChild(header);
     box.appendChild(body);
+    body.scrollTop = keepScrollTop;
 }
 function escapeHtmlForAutomationList(str) {
     return String(str).replace(/[&<>"']/g, (c) => ({
@@ -24188,6 +24193,7 @@ function buildAutomationBarcodeBlock(item) {
     block.appendChild(progressBar);
     let pressTimer = null;
     let archiving = false;
+    let pressed = false; // このボタンの上で押し始めた時だけ true
     function clearPress() {
         if (pressTimer) {
             clearTimeout(pressTimer);
@@ -24214,13 +24220,16 @@ function buildAutomationBarcodeBlock(item) {
     }
     function endPress(shouldApply) {
         const wasArchiving = archiving;
+        const wasPressed = pressed;
+        pressed = false;
         clearPress();
-        if (shouldApply && !wasArchiving) {
+        if (shouldApply && wasPressed && !wasArchiving) {
             applyAutomationBarcode(item.barcode);
         }
     }
     block.addEventListener('pointerdown', (e) => {
         if (e.button !== undefined && e.button !== 0) return;
+        pressed = true;
         startPress();
     });
     block.addEventListener('pointerup', () => endPress(true));
