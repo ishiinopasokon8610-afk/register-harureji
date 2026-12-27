@@ -863,8 +863,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 pauseJanInput.value = '';
                 const foundClerk = clerks.find(c => c.barcode && c.barcode === code);
                 if (foundClerk) {
-                    selectClerk(foundClerk.name);
-                    playSound('success');
+                    selectClerk(foundClerk.name); // 成功音は selectClerk の中で鳴る
                     togglePauseRegister();
                 } else {
                     playSound('error');
@@ -12346,7 +12345,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.117';
+const APP_VERSION = 'v3.0.118';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -19319,9 +19318,13 @@ haruBundle.add("firebase-sync-system.js", function () {
         'checkout-image-event', 'checkout-image-hide-event',
         'sync-request', 'sync-full-sent',
         'self-checkout-live',
-        'self-checkout-order', 'self-checkout-status'
+        'self-checkout-order', 'self-checkout-status', 'hu-lane-here', 'hu-lane-ask'
     ]);
     const NO_ECHO_EVENTS = new Set(['update-cart']);
+    // レジと客用画面の間のやり取りは、同じ「レジ番号」の端末だけが受け取る
+    const LANE_EVENTS = new Set(['update-cart', 'age-check-event', 'fraud-warning-event', 'checkout-image-event', 'checkout-image-hide-event',
+        'hu-cam-list', 'hu-cam-list-result', 'hu-cam-start', 'hu-cam-stop', 'hu-cam-status', 'hu-cam-code']);
+    const myLane = () => localStorage.getItem('haru_local_lane') || '1';
     const DEVICE_TAG = 'd_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
     const handlers = new Map();
     const anyHandlers = new Set();
@@ -19459,6 +19462,7 @@ haruBundle.add("firebase-sync-system.js", function () {
         } catch (e) { console.warn('[sync] 接続状態の監視を開始できませんでした:', e); }
     }
     function deliver(msg) {
+        if (LANE_EVENTS.has(msg.name) && String((msg.data && msg.data.lane) || '1') !== myLane()) return; // 他のレジ宛ては無視
         const set = handlers.get(msg.name);
         if (set) set.forEach(fn => { try { fn(msg); } catch (e) { console.error('[sync] 受信処理でエラー:', msg.name, e); } });
         anyHandlers.forEach(fn => { try { fn(msg); } catch (e) { console.error('[sync] 受信処理でエラー:', msg.name, e); } });
@@ -19636,6 +19640,7 @@ haruBundle.add("firebase-sync-system.js", function () {
     function publish(name, data) {
         if (!name) return Promise.resolve(false);
         if (!st.code) return Promise.resolve(false);
+        if (LANE_EVENTS.has(name) && data && typeof data === 'object') data = Object.assign({}, data, { lane: myLane() }); // 送る時点の番号を付ける
         if (!st.ready) {
             if (name === 'update-cart') {
                 const i = pending.findIndex(p => p.name === 'update-cart');
@@ -27221,6 +27226,78 @@ if (training) {
     bar.onclick = toggleTraining; document.body.appendChild(bar);
 }
 
+/* ---- レジ番号（レジ開始で自動で割り振り、客用画面を開く時に選ぶ） ---- */
+const lane = () => ls('lane') || '1';
+const laneBadge = document.createElement('div');
+laneBadge.id = 'hu-lane';
+laneBadge.style.cssText = 'position:fixed;left:6px;bottom:calc(6px + env(safe-area-inset-bottom,0px));z-index:2147480000;background:rgba(0,0,0,.6);color:#fff;padding:3px 8px;border-radius:6px;font-size:12px;font-weight:700;pointer-events:none;display:none';
+document.body.appendChild(laneBadge);
+const registers = new Map(); // ほかのレジ（端末ごと）
+let started = false, assigned = false, since = 0, pingAt = 0, pingChannel = null;
+let onCustomer = false, chosen = false, askAt = 0, picker = null, askTimer = null;
+const aliveRegisters = () => [...registers.values()].filter(r => Date.now() - r.at < 40000);
+const freeLane = () => { // 前の番号が空いていればそのまま。使われていたら一番小さい空き番号
+    const used = new Set(aliveRegisters().map(r => r.no)), last = ls('lane');
+    if (last && !used.has(last)) return last;
+    let n = 1; while (used.has(String(n))) n++;
+    return String(n);
+};
+const announce = () => { pingAt = Date.now(); send('hu-lane-here', { no: lane(), since, clerk: typeof activeClerkName !== 'undefined' ? activeClerkName : '' }); };
+function chooseRegister(no) { // 客用画面をつなぐレジを決める
+    chosen = true;
+    if (no !== lane()) { // 前のレジの内容を消してから切り替える
+        ls('lane', no);
+        cart = []; currentTotal = 0; billingAmount = 0; currentDeposit = 0; currentChange = 0; usedPoints = 0;
+        customerDisplayMemberInfo = null; isRegisterPaused = false;
+        updatePauseUI(); updateCustomerDisplay();
+    }
+    send('hu-lane-ask', { want: no }); // そのレジに、いまの内容を送ってもらう
+}
+function findRegisters() {
+    askAt = Date.now(); registers.clear(); send('hu-lane-ask', {});
+    clearTimeout(askTimer);
+    askTimer = setTimeout(() => {
+        if (!onCustomer || chosen) return;
+        const list = new Map(aliveRegisters().map(r => [r.no, r.clerk]));
+        const nos = [...list.keys()].sort((a, b) => a - b);
+        if (nos.length === 1) chooseRegister(nos[0]);
+        else if (nos.length > 1) picker = dialog('<h2>どのレジの客用画面ですか？</h2>',
+            nos.map(no => ['レジ ' + no + (list.get(no) ? '（担当：' + list.get(no).replace(/[<>&]/g, '') + '）' : ''), () => chooseRegister(no)]));
+    }, 2500);
+}
+setInterval(() => {
+    if (typeof channel !== 'undefined' && channel && channel !== pingChannel) {
+        pingChannel = channel;
+        const on = (type, fn) => channel.subscribe(type, m => { const d = m && m.data; if (d && d.senderId !== me && Math.abs(Date.now() - d.ts) < 60000) fn(d); });
+        on('hu-lane-here', d => {
+            registers.set(d.senderId, { no: d.no, clerk: d.clerk, at: Date.now() });
+            // 同じ番号になったら、あとから始めた方が空いている番号に変わる
+            if (started && assigned && d.no === lane() && (d.since < since || (d.since === since && d.senderId < me))) { ls('lane', freeLane()); announce(); }
+        });
+        on('hu-lane-ask', d => {
+            if (!started || !assigned) return;
+            announce();
+            if (d.want === lane()) broadcastState();
+        });
+    }
+    if (!pingChannel) return;
+    if (active('customer-screen')) {
+        started = false;
+        if (!onCustomer) { onCustomer = true; chosen = false; findRegisters(); }
+        else if (!chosen && !(picker && picker.isConnected) && Date.now() - askAt > 10000) findRegisters(); // レジがまだ無い時は探し直す
+    } else {
+        if (onCustomer) { onCustomer = false; clearTimeout(askTimer); if (picker) picker.remove(); }
+        if (active('register-screen') && !started) { // レジ開始
+            started = true; assigned = false; since = Date.now();
+            send('hu-lane-ask', {});
+            setTimeout(() => { if (!started) return; ls('lane', freeLane()); assigned = true; announce(); }, 2500);
+        }
+        if (started && assigned && Date.now() - pingAt > 15000) announce();
+    }
+    laneBadge.textContent = 'レジ ' + lane();
+    laneBadge.style.display = active('register-screen') || active('customer-screen') ? 'block' : 'none';
+}, 500);
+
 /* ---- カメラ読み取り ---- */
 let cam = null;
 const send = (type, data) => { if (typeof channel !== 'undefined' && channel) channel.publish(type, { ...data, senderId: me, ts: Date.now() }); };
@@ -27815,3 +27892,14 @@ window.addEventListener('load', () => {
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
     else start();
 })();
+
+/* ---- ダークモードの時の テイクアウト／イートイン の色 ---- */
+window.addEventListener('load', () => {
+    // 自動の色変換は「選び直し」に追いつけないので対象から外し、色はここで決める
+    if (typeof NM_IGNORE_SUBTREE_SELECTORS !== 'undefined') NM_IGNORE_SUBTREE_SELECTORS.push('#hu-dine');
+    const st = document.createElement('style');
+    st.textContent = `
+html.pos-night-mode body #hu-dine button { background:#1e1e1e !important; color:#eee !important; border-color:#555 !important; }
+html.pos-night-mode body #hu-dine button[aria-pressed="true"] { background:#1b5e20 !important; color:#fff !important; border-color:#69f0ae !important; }`;
+    document.head.appendChild(st);
+});
