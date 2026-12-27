@@ -456,9 +456,28 @@ function calculateWorkDuration(rec) {
     }
 }
 
+// スマホで列がつぶれて文字が重ならないように、表は内容の幅にして横スクロールにする
+function ensureTimecardMobileStyle(tbody) {
+    const table = tbody.closest('table');
+    if (!table || !table.parentElement) return;
+    table.classList.add('tc-fit-table');
+    table.parentElement.classList.add('tc-fit-wrap');
+    if (document.getElementById('tc-fit-style')) return;
+    const style = document.createElement('style');
+    style.id = 'tc-fit-style';
+    style.textContent = `
+@media (max-width: 900px), (max-height: 500px) {
+    .tc-fit-wrap { overflow-x: auto !important; max-width: 100% !important; min-width: 0 !important; -webkit-overflow-scrolling: touch; }
+    table.tc-fit-table { table-layout: auto !important; width: max-content !important; min-width: 100% !important; }
+    table.tc-fit-table th, table.tc-fit-table td { white-space: nowrap !important; width: auto !important; min-width: 0 !important; max-width: none !important; padding: 8px 10px !important; font-size: 14px !important; }
+}`;
+    document.head.appendChild(style);
+}
+
 function renderTimecardTable() {
     const tbody = document.getElementById('timecard-tbody');
     if (!tbody) return;
+    ensureTimecardMobileStyle(tbody);
     tbody.innerHTML = '';
 
     const records = pruneExpiredTimecards();

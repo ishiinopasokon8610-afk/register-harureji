@@ -1704,7 +1704,7 @@ function renderWeekRefundHistory() {
             <td>${dateStr}</td>
             <td>${item.clerk || '未設定'}</td>
             <td>¥${(item.total || 0).toLocaleString()}</td>
-            <td>${item.payMethod || '現金'}</td>
+            <td>${item.payment || item.payMethod || '現金'}</td>
         `;
         tbody.appendChild(tr);
     });
@@ -1762,7 +1762,11 @@ function showRefundCompletePopup() {
     }
     document.getElementById('refund-modal').style.display = 'none';
     const amount = (targetItem.total || 0).toLocaleString();
-    document.getElementById('refund-complete-msg').innerHTML = `<b>${amount}円</b> をお客様に返してください`;
+    const method = String(targetItem.payment || targetItem.payMethod || '現金');
+    // クレジット・QR決済は現金を渡さず、決済端末で返金する
+    document.getElementById('refund-complete-msg').innerHTML = /クレジット|QR/.test(method)
+        ? `<b>${amount}円</b>（${/QR/.test(method) ? 'QR決済' : 'クレジット'}）<br>端末の操作をし、返金対応してください`
+        : `<b>${amount}円</b> をお客様に返してください`;
     document.getElementById('refund-complete-modal').style.display = 'flex';
 }
 function finishRefundProcess() {
@@ -12345,7 +12349,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.118';
+const APP_VERSION = 'v3.0.119';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
