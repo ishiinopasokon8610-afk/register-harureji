@@ -12349,7 +12349,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.119';
+const APP_VERSION = 'v3.0.120';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -24733,6 +24733,11 @@ haruBundle.add("seat-guide-call-system.js", function () {
     var changed = !calling !== !next || (next && calling && (calling.no !== next.no || calling.at !== next.at));
     if (changed && next) ui.wrong = 0;
     calling = next;
+    if (changed && next && v.vacated && !autoOn() && $('seat-guide-overlay') && ui.tab === 'call' && !ui.busy) {
+      ui.calling = next.no; ui.result = null; ui.msg = 'テーブルの片付けが終わりました';
+      say(kana(next.no) + 'ばん の おきゃくさま、 いらっしゃいますか');
+      renderOverlay();
+    }
     if (changed && $('seat-guide-overlay') && ui.tab === 'reg' && !ui.result) renderOverlay();
     else updateRepeat();
   }
@@ -24802,7 +24807,7 @@ haruBundle.add("seat-guide-call-system.js", function () {
   function activeList() {
     return Object.keys(tickets).map(function (k) { return tickets[k]; })
       .filter(function (x) { return x && x.no; })
-      .sort(function (a, b) { return (a.at || 0) - (b.at || 0); });
+      .sort(function (a, b) { return (a.later || a.at || 0) - (b.later || b.at || 0); });
   }
   function nextAutoNo() {
     for (var i = 1; i <= 9999; i++) {
@@ -24832,7 +24837,7 @@ haruBundle.add("seat-guide-call-system.js", function () {
     if (f !== undefined) return f;
     var occ = occupiedSet();
     var max = tableCount();
-    for (var i = 1; i <= max; i++) { if (!occ.has(i)) return i; }
+    for (var i = 1; i <= max; i++) { if (!occ.has(i) && !(window.haruPanels && window.haruPanels.people(i))) return i; }
     return 0;
   }
   function occupy(n) {
@@ -24900,6 +24905,7 @@ haruBundle.add("seat-guide-call-system.js", function () {
   }
   function callTicket(no) {
     if (!tickets[no]) { fail('この受付は、すでにありません'); return; }
+    if (!findFreeTable(tickets[no])) { fail('満席のため、' + no + '番のお客様はまだ呼べません'); return; }
     ui.calling = no; ui.msg = ''; ui.result = null;
     setCalling(no);
     say(kana(no) + 'ばん の おきゃくさま、 いらっしゃいますか');
@@ -24908,7 +24914,9 @@ haruBundle.add("seat-guide-call-system.js", function () {
   function callNext(exceptNo) {
     var w = waitingList(exceptNo);
     if (!w.length) { ui.calling = ''; setCalling(null); ui.msg = 'お待ちのお客様はいません'; renderOverlay(); return; }
-    callTicket(w[0].no);
+    var free = w.filter(function (x) { return findFreeTable(x); })[0];
+    if (!free) { ui.calling = ''; setCalling(null); ui.msg = 'ただいま満席です。空きが出たら呼んでください'; renderOverlay(); return; }
+    callTicket(free.no);
   }
   function doGuide() {
     if (ui.busy || !ui.calling) return;
@@ -24961,6 +24969,18 @@ haruBundle.add("seat-guide-call-system.js", function () {
       setTimeout(function () { if ($('seat-guide-overlay') && ui.tab === 'call') callNext(no); }, 7000);
     });
   }
+  function doLater() {
+    if (ui.busy || !ui.calling || !tickets[ui.calling]) return;
+    var no = ui.calling, t = now();
+    tickets[no].later = t;
+    saveLocal();
+    try { if (ticketsRef) ticketsRef.child(no).update({ later: t }); } catch (e) {}
+    ui.calling = '';
+    setCalling(null);
+    refreshBlock();
+    ui.msg = no + '番のお客様は、後で呼び出します';
+    renderOverlay();
+  }
   function announceAbsent(no) {
     say(kana(no) + 'ばん の おきゃくさま は いらっしゃいません でした ので、 つぎの おきゃくさま を および します');
   }
@@ -24999,7 +25019,7 @@ haruBundle.add("seat-guide-call-system.js", function () {
     d.style.cssText = 'position:fixed;inset:0;z-index:2147483150;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center';
     d.innerHTML = '<div style="background:#fff;color:#222;border-radius:16px;padding:24px;text-align:center;width:min(360px,90vw)">' +
       '<div style="font-size:20px;font-weight:900">🔑 店長認証</div><p>店長バーコードを読み取ってください</p>' +
-      '<input type="password" autocomplete="off" style="width:100%;padding:10px;font-size:20px;box-sizing:border-box">' +
+      '<input type="text" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" style="-webkit-text-security:disc;width:100%;padding:10px;font-size:20px;box-sizing:border-box">' +
       '<div class="m" style="color:#c62828;min-height:22px;margin:6px 0"></div>' +
       '<button type="button" style="padding:8px 24px">戻る</button></div>';
     document.body.appendChild(d);
@@ -25022,12 +25042,13 @@ haruBundle.add("seat-guide-call-system.js", function () {
     var tk = calling && tickets[calling.no];
     if (!tk) {
       var w = activeList();
-      var first = w.filter(function (x) { return findFreeTable(x); })[0]; // 希望の席が空いている人から
+      var first = w.filter(function (x) { return (!x.later || now() - x.later > 180000) && findFreeTable(x); })[0]; // 「後で」にした人は3分あける // 希望の席が空いている人から
       if (!first || ui.cnt || ui.pw) return;
       ui.wrong = 0; ui.dismissAt = 0; ui.msg = '';
       setCalling(first.no); renderOverlay();
       return;
     }
+    if (!findFreeTable(tk)) { setCalling(null); renderOverlay(); return; } // 呼んでいる間に満席になった
     if (auto.at !== calling.at) { auto.at = calling.at; auto.waited = 0; auto.idle = 0; }
     if (!callPanelShowing()) { // 「新しく受付する」のまま放置されたら、呼び出し画面に戻す
       if (!ui.cnt && !ui.pw && ++auto.idle >= 30) { auto.idle = 0; ui.dismissAt = 0; renderOverlay(); }
@@ -25159,14 +25180,15 @@ haruBundle.add("seat-guide-call-system.js", function () {
           '<div style="font-size:22px;font-weight:800">パスワード： <span style="font-size:44px">' + esc(ct.pw || '') + '</span></div>' +
           '<div style="display:flex;gap:12px;flex-wrap:wrap;justify-content:center;margin-top:8px">' +
           '<button class="sg-ok" data-act="guide">いらっしゃる → ご案内</button>' +
-          '<button class="sg-ok sg-no" data-act="absent" style="background:#757575">いらっしゃらない → 次を呼ぶ</button></div>' +
+          '<button class="sg-ok sg-no" data-act="absent" style="background:#757575">いらっしゃらない → 次を呼ぶ</button>' +
+          '<button class="sg-ok" data-act="later" style="background:#ef6c00">後で呼び出す</button></div>' +
           '<div class="sg-msg">' + esc(ui.msg) + '</div>' +
           '<button class="sg-tab" data-act="recall" style="background:#33475f;margin-top:4px">もう一度呼ぶ</button>';
         o.innerHTML = top + '<div class="sg-res">' + body + '</div>';
         return;
       }
       var rows = w.map(function (x) {
-        return '<div class="sg-q"><span>' + esc(x.no) + '番　' + esc(x.n || '-') + '名　' + esc(x.pw || '') + (x.ex ? '<br><small>' + esc(x.ex) + '</small>' : '') + '</span><button data-act="callno" data-v="' + esc(x.no) + '">呼ぶ</button></div>';
+        return '<div class="sg-q"><span>' + esc(x.no) + '番　' + esc(x.n || '-') + '名　' + esc(x.pw || '') + (x.ex ? '<br><small>' + esc(x.ex) + '</small>' : '') + (x.later ? '<br><small>（後で呼び出し）</small>' : '') + '</span><button data-act="callno" data-v="' + esc(x.no) + '">呼ぶ</button></div>';
       }).join('');
       o.innerHTML = top +
         '<div class="sg-body">' +
@@ -25248,6 +25270,7 @@ haruBundle.add("seat-guide-call-system.js", function () {
     if (act === 'callno') { click(); return callTicket(v); }
     if (act === 'recall') { click(); return callTicket(ui.calling); }
     if (act === 'guide') { click(); return doGuide(); }
+    if (act === 'later') { click(); return doLater(); }
     if (act === 'absent') { click(); return doAbsent(); }
   }
   function ensureBlock() {
@@ -25322,6 +25345,21 @@ haruBundle.add("seat-guide-call-system.js", function () {
     });
     b.querySelector('#sg-open-call').addEventListener('click', function () { openOverlay('call'); });
     b.querySelector('#sg-open-reg').addEventListener('click', function () { openOverlay('reg'); });
+    var tpBlock = document.createElement('div');
+    tpBlock.className = 'migration-block';
+    tpBlock.style.cssText = 'background:#fff;border:2px solid #DCE5DE;padding:15px;border-radius:6px;margin-top:15px;';
+    tpBlock.innerHTML = '<h3 class="migration-title">📱 タッチパネル</h3>';
+    var pinBox = pinInp.parentNode;
+    pinBox.style.cssText = 'font-size:13px';
+    tpBlock.appendChild(pinBox);
+    c.appendChild(tpBlock);
+    // タッチパネルの枠は、いつも一番上に置く（あとから上に差し込まれる枠があっても戻す）
+    var keepTop = function () {
+      var first = Array.prototype.filter.call(c.children, function (el) { return !el.classList.contains('top-bar') && !/^(STYLE|SCRIPT)$/.test(el.tagName); })[0];
+      if (first && first !== tpBlock) c.insertBefore(tpBlock, first);
+    };
+    keepTop();
+    setInterval(keepTop, 1000);
     var inp = b.querySelector('#sg-table-count');
     inp.value = String(parseInt(localStorage.getItem(COUNT_KEY), 10) || DEFAULT_TABLES);
     inp.addEventListener('change', function () {
@@ -25374,6 +25412,30 @@ haruBundle.add("seat-guide-call-system.js", function () {
     var m = $('migration-screen');
     if (m && m.classList.contains('active')) ensureBlock();
   }, 2000);
+  // お会計のあと片付けが終わった（「片付け作業」の画面を長押しした）ら、空席にして次のお客様を呼ぶ
+  function callAfterCleaning() {
+    ensureAttached();
+    if (calling && tickets[calling.no]) return; // すでに呼んでいる時は、そのまま
+    var tk = activeList().filter(function (x) { return findFreeTable(x); })[0];
+    if (!tk) return;
+    var at = now();
+    calling = { no: String(tk.no), at: at };
+    try { if (callingRef) callingRef.set({ no: String(tk.no), at: at, vacated: true }); } catch (e) {}
+    say(kana(tk.no) + 'ばん の おきゃくさま、 いらっしゃいますか');
+    if ($('seat-guide-overlay')) { if (ui.tab === 'call') ui.calling = calling.no; renderOverlay(); }
+  }
+  setInterval(function () {
+    var o = window.resetTouchPanelAfterCheckout;
+    if (typeof o !== 'function' || o.__seatCall) return;
+    var f = function () {
+      var r = o.apply(this, arguments);
+      setTimeout(callAfterCleaning, 1500); // 空席への更新が終わってから呼ぶ
+      return r;
+    };
+    f.__seatCall = true;
+    f.__panelLink = o.__panelLink;
+    window.resetTouchPanelAfterCheckout = f;
+  }, 700);
   window.openSeatGuide = openOverlay;
 })();
 });
@@ -26089,7 +26151,7 @@ haruBundle.add("ticket-machine-system.js", function () {
         const now = Date.now();
         const order = {
             id: MY_ID + '_' + now.toString(36), code: 'SC' + String(Math.floor(Math.random() * 1000000)).padStart(6, '0'),
-            items: items.map(i => Object.assign({}, i)), count: count(), total: sum(), memberBarcode: '', createdAt: now, senderId: MY_ID, time: now
+            items: items.map(i => Object.assign({}, i)), count: count(), total: sum(), memberBarcode: '', createdAt: now, senderId: MY_ID, time: now, source: 'ticket'
         };
         try { channel.publish('self-checkout-order', order); } catch (e) { console.warn('[券売機] 送信に失敗:', e); return fail(); }
         lastOrder = order;
@@ -26185,6 +26247,20 @@ haruBundle.add("ticket-machine-system.js", function () {
             if (!inFs()) showTouchGuide();
         }
     }
+    (function muteNotifications() {
+        const st = document.createElement('style');
+        st.textContent = 'body.tm-on #haru-notif-toast-wrap, body.tm-on #sc-pending-badge, body.tm-on #sc-monitor-badge, body.tm-on .call-number-toast, body.tm-on #haru-arrival-modal, body.tm-on #home-automation-blocks-overlay, body.tm-on #home-automation-archive-toast { display:none !important; }';
+        document.head.appendChild(st);
+        setInterval(function () {
+            ['fireDesktopNotification', 'fireUrgentNotification', 'showToastAnimation'].forEach(function (name) {
+                const original = window[name];
+                if (typeof original !== 'function' || original.__tmMute) return;
+                const muted = function () { if (isOn()) return; return original.apply(this, arguments); };
+                muted.__tmMute = true;
+                window[name] = muted;
+            });
+        }, 500);
+    })();
     window.haruTicketMachine = { start, busy: () => isOn() && (items.length > 0 || view !== 'menu') };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();
@@ -27661,10 +27737,11 @@ window.addEventListener('load', () => {
     }
     // パネルが1台も登録されていなければ undefined（これまでの選び方を使う）
     function free(tk) {
-        var keys = Object.keys(data).map(Number).sort(function (a, b) { return a - b; });
+        // 案内しただけの席はパネルに数えない（数えると、1組案内した後ずっと「満席」になる）
+        var keys = Object.keys(data).filter(function (k) { return data[k].panel || data[k].type; }).map(Number).sort(function (a, b) { return a - b; });
         if (!keys.length) return undefined;
         var m = /：(テーブル|カウンター)/.exec((tk && tk.ex) || '');
-        return keys.filter(function (n) { return !data[n].people && (!m || data[n].type === m[1]); })[0] || 0;
+        return keys.filter(function (n) { return !data[n].people && (!m || !data[n].type || data[n].type === m[1]); })[0] || 0;
     }
     function needsType() {
         try {
@@ -27747,7 +27824,7 @@ window.addEventListener('load', () => {
         try { codes = window.haruManagerClerks().map(function (c) { return String(c.barcode); }); } catch (e) {}
         var d = box('tp-del-auth', 2147483550, '<div style="font-size:28px">🔑 店長認証</div>' +
             '<div>' + (codes.length ? '店長バーコードを読み取ってください' : '店長のバーコードを担当者管理で登録してください') + '</div>' +
-            '<input type="password" autocomplete="off" style="font-size:24px;padding:10px;width:min(320px,80vw)">' +
+            '<input type="text" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" style="-webkit-text-security:disc;font-size:24px;padding:10px;width:min(320px,80vw)">' +
             '<div class="m" style="color:#c62828;min-height:24px"></div><button type="button" style="font-size:20px;padding:10px 32px">戻る</button>');
         var input = d.querySelector('input');
         d.querySelector('button').onclick = function () { d.remove(); };
@@ -27774,8 +27851,10 @@ window.addEventListener('load', () => {
         guardDelete();
         wrap('confirmTouchPanelTable', function () {
             var n = customerTable();
-            if (n && $('tp-party-grid')) { set(n, {}); if (needsType() && !(data[n] || {}).type) chooseType(n); }
+            if (n && $('tp-party-grid')) { set(n, { panel: true }); if (needsType() && !(data[n] || {}).type) chooseType(n); }
         });
+        var cur = customerTable();
+        if (cur && !(data[cur] || {}).panel) set(cur, { panel: true });
         wrap('confirmTouchPanelPartySize', function (b) { if (b.mode === 'customer' && b.party) set(b.table, { people: Number(b.party), welcome: 0 }); });
         wrap('resetTouchPanelAfterCheckout', function (b) { if (b.mode === 'customer') set(b.table, { people: 0, welcome: 0 }); });
         wrap('releaseTouchPanelTable', function (b, args) { if (data[args[0]]) set(args[0], { people: 0, welcome: 0 }); });
@@ -27787,7 +27866,7 @@ window.addEventListener('load', () => {
         });
         refresh();
     }
-    window.haruPanels = { free: free, set: set, choose: function () { var n = customerTable(); if (n) chooseType(n); } };
+    window.haruPanels = { free: free, people: function (n) { return (data[n] || {}).people || 0; }, set: set, choose: function () { var n = customerTable(); if (n) chooseType(n); } };
     setInterval(hook, 500);
 })();
 /* ===================== button-style-fill.js（CSSが当たっていないボタンだけに見た目を付ける） ===================== */
@@ -27907,3 +27986,112 @@ html.pos-night-mode body #hu-dine button { background:#1e1e1e !important; color:
 html.pos-night-mode body #hu-dine button[aria-pressed="true"] { background:#1b5e20 !important; color:#fff !important; border-color:#69f0ae !important; }`;
     document.head.appendChild(st);
 });
+
+/* ===================== member-qr（会員登録QRをカメラ／スキャナーで読んで自動登録） ===================== */
+(function () {
+    'use strict';
+    var PREFIX = 'HARUMEMBER1:', stream = null, timer = null, last = '', lastAt = 0;
+    function $(id) { return document.getElementById(id); }
+    function clean(v, max) { return String(v || '').replace(/[<>"'&\\`]/g, '').trim().slice(0, max || 40); }
+    function say(msg, voice, ok) {
+        try { if (typeof playSound === 'function') playSound(ok ? 'success' : 'error'); if (typeof speak === 'function') speak(voice); } catch (e) {}
+        var m = $('mqr-msg');
+        if (m) { m.textContent = msg; m.style.color = ok ? '#1E5631' : '#C53030'; }
+        else if (typeof showToastAnimation === 'function') showToastAnimation(msg);
+    }
+    function register(text) {
+        var f;
+        try { f = decodeURIComponent(String(text).trim().slice(PREFIX.length)).split('\t'); } catch (e) { f = []; }
+        var bc = clean(f[0], 30), ln = clean(f[1]), fn = clean(f[2]), lk = clean(f[3]), fk = clean(f[4]);
+        if (f.length !== 9 || !bc || !ln || !fn || !lk || !fk) return say('会員登録QRの内容を読み取れません', 'よみとれません', false);
+        if (typeof customers === 'undefined' || !Array.isArray(customers)) return say('準備中です。もう一度読み取ってください', 'もういちど よみとって ください', false);
+        var old = customers.find(function (c) { return c && c.barcode === bc; });
+        if (old) return say((old.name || '') + ' 様は登録済みです', 'とうろくずみ です', false);
+        var now = Date.now();
+        var c = { barcode: bc, lastName: ln, firstName: fn, lastKana: lk, firstKana: fk, name: ln + ' ' + fn, kana: lk + ' ' + fk,
+            birthday: /^\d{4}-\d\d-\d\d$/.test(f[5]) ? f[5] : '', age: 0, gender: clean(f[6], 12), points: 0, phone: clean(f[7], 20), address: clean(f[8], 80),
+            pointsUpdatedAt: new Date(now).toISOString(), updatedAt: now };
+        if (typeof calculateAge === 'function') c.age = calculateAge({ birthday: c.birthday }) || 0;
+        if (typeof ensureCustomerRankFields === 'function') ensureCustomerRankFields(c);
+        if (typeof issueNewMemberNo === 'function') { c.memberNo = issueNewMemberNo(); c.memberNoIssuedAt = now; }
+        customers.push(c);
+        localStorage.setItem('pos_customers', JSON.stringify(customers)); // 他の端末へは顧客同期が自動で送る
+        if (typeof window.haruPosBackupNow === 'function') window.haruPosBackupNow();
+        if (typeof renderCustomers === 'function') renderCustomers();
+        say(c.name + ' 様を登録しました', 'こきゃく を とうろく し まし た', true);
+    }
+    function onText(text) {
+        if (String(text).indexOf(PREFIX) !== 0) return;
+        if (text === last && Date.now() - lastAt < 5000) { lastAt = Date.now(); return; }
+        last = text; lastAt = Date.now();
+        register(text);
+    }
+    function close() {
+        clearInterval(timer);
+        if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+        stream = null; last = '';
+        if ($('mqr-box')) $('mqr-box').remove();
+    }
+    function loadJsQR() {
+        if (window.jsQR) return Promise.resolve();
+        return new Promise(function (ok, ng) {
+            var s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js';
+            s.onload = ok; s.onerror = ng; document.head.appendChild(s);
+        });
+    }
+    async function open() {
+        close();
+        var d = document.createElement('div');
+        d.id = 'mqr-box';
+        d.style.cssText = 'position:fixed;inset:0;z-index:100080;background:rgba(0,0,0,.75);display:flex;align-items:center;justify-content:center;padding:12px';
+        d.innerHTML = '<div style="background:#fff;border-radius:14px;padding:16px;width:min(420px,100%);text-align:center;color:#222">' +
+            '<b>会員登録QRをカメラに映してください</b><video playsinline muted style="width:100%;margin:10px 0;border-radius:8px;background:#000"></video>' +
+            '<div id="mqr-msg" style="min-height:24px;font-weight:700"></div><button type="button" style="padding:10px 32px;border:0;border-radius:8px;background:#338A53;color:#fff;font-weight:700">閉じる</button></div>';
+        document.body.appendChild(d);
+        d.querySelector('button').onclick = close;
+        var video = d.querySelector('video');
+        try {
+            var s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } } });
+            if (!d.isConnected) { s.getTracks().forEach(function (t) { t.stop(); }); return; }
+            stream = s; video.srcObject = s; await video.play();
+            var det = null;
+            try { if ('BarcodeDetector' in window) det = new BarcodeDetector({ formats: ['qr_code'] }); } catch (e) {}
+            if (!det) await loadJsQR();
+            var cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true }), busy = false;
+            timer = setInterval(async function () {
+                if (!d.isConnected) return close();
+                if (busy || !video.videoWidth) return;
+                busy = true;
+                try {
+                    if (det) { var r = await det.detect(video); if (r.length) onText(r[0].rawValue); }
+                    else {
+                        var k = Math.min(1, 900 / video.videoWidth);
+                        cv.width = video.videoWidth * k; cv.height = video.videoHeight * k;
+                        cx.drawImage(video, 0, 0, cv.width, cv.height);
+                        var q = jsQR(cx.getImageData(0, 0, cv.width, cv.height).data, cv.width, cv.height);
+                        if (q) onText(q.data);
+                    }
+                } catch (e) {}
+                busy = false;
+            }, 250);
+        } catch (e) { say('カメラを使えません。ブラウザのカメラ許可を確認してください', 'かめら が つかえません', false); }
+    }
+    setInterval(function () {
+        var bar = document.querySelector('#customer-mgmt-screen .top-bar');
+        if (bar && !$('mqr-btn')) {
+            var b = document.createElement('button');
+            b.id = 'mqr-btn'; b.type = 'button'; b.textContent = '📷 QRで会員登録';
+            b.style.cssText = 'padding:8px 14px;border:0;border-radius:8px;background:#338A53;color:#fff;font-weight:700;cursor:pointer';
+            b.onclick = open; bar.appendChild(b);
+        }
+        // レジなどのバーコード欄にスキャナーで読んだ場合も登録する
+        var o = window.fetchAndAddItem;
+        if (typeof o === 'function' && !o.__memberQr) {
+            var w = function (code) {
+                if (String(code || '').trim().indexOf(PREFIX) === 0) { register(code); return; }
+                return o.apply(this, arguments);
+            };
+            w.__memberQr = true; window.fetchAndAddItem = w;
+        }
+    }, 1000);
+})();

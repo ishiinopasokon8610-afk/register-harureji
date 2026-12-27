@@ -1071,9 +1071,9 @@
         savePending();
         updateBadge();
         sound('success');
-        say('せるふ れじ から おかいけい の よびだし です');
+        say((order.source === 'ticket' ? 'けんばいき' : 'せるふ れじ') + ' から おかいけい の よびだし です');
         if (typeof showToastAnimation === 'function') {
-            try { showToastAnimation(`🛒 セルフレジ ${order.code}（${order.count}点 ${yen(order.total)}）`); } catch (e) { /* 無視 */ }
+            try { showToastAnimation(`${order.source === 'ticket' ? '🎫 券売機' : '🛒 セルフレジ'} ${order.callNo || order.code}（${order.count}点 ${yen(order.total)}）`); } catch (e) { /* 無視 */ }
         }
         // レジ画面を開いていて、カートが空なら、そのままカートに自動で読み込む（お客様は番号を見せなくてよい）
         if (isActiveScreen('register-screen') && typeof cart !== 'undefined' && cart.length === 0) {
@@ -1106,7 +1106,7 @@
         const b = $('sc-pending-badge');
         const show = isRegisterSide() && pending.length > 0 && isActiveScreen('register-screen');
         b.style.display = show ? 'block' : 'none';
-        if (show) b.textContent = `🛒 セルフレジ待ち ${pending.length}件`;
+        if (show) b.textContent = `🛒 お会計待ち ${pending.length}件`;
     }
 
     function ensurePendingModal() {
@@ -1115,7 +1115,7 @@
         if (m) return m;
         m = document.createElement('div');
         m.id = 'sc-pending-modal';
-        m.innerHTML = `<div class="box"><h3 style="margin:0 0 10px;">🛒 セルフレジの注文</h3>
+        m.innerHTML = `<div class="box"><h3 style="margin:0 0 10px;">🛒 お会計待ちの注文</h3>
             <div id="sc-pending-list"></div>
             <button type="button" id="sc-pending-close" style="width:100%;border:none;border-radius:10px;padding:12px;background:#6b7785;color:#fff;font-weight:900;cursor:pointer;">閉じる</button></div>`;
         document.body.appendChild(m);
@@ -1141,7 +1141,7 @@
             const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
             const names = o.items.slice(0, 3).map(i => esc(i.name) + (i.qty > 1 ? '×' + i.qty : '')).join('、') + (o.items.length > 3 ? ' ほか' : '');
             return `<div class="sc-order" data-id="${esc(o.id)}">
-                <div><b class="code">${esc(o.code)}</b>　${o.count}点　<b>${yen(o.total)}</b>　<span style="color:#7b8794;">${hhmm}</span></div>
+                <div><b class="code">${o.source === 'ticket' ? '🎫券売機 ' : ''}${esc(o.callNo || o.code)}</b>　${o.count}点　<b>${yen(o.total)}</b>　<span style="color:#7b8794;">${hhmm}</span></div>
                 <div style="font-size:13px;color:#52606d;margin-top:4px;">${names}</div>
                 <div class="sc-order-btns">
                     <button type="button" style="background:#1f9d55;" data-act="load">読み込む</button>

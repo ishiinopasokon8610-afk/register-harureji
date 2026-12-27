@@ -423,7 +423,7 @@
       }
       var entry = {
         barcode: code,
-        name: "🧾 セルフレジ " + order.callNo + "番（¥" + (Number(order.total) || 0).toLocaleString() + "）",
+        name: (order.source === "ticket" ? "🎫 券売機 " : "🧾 セルフレジ ") + order.callNo + "番（¥" + (Number(order.total) || 0).toLocaleString() + "）",
         enabled: true,
         products: rows,
         discount: null,

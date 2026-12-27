@@ -1225,6 +1225,10 @@ document.addEventListener('DOMContentLoaded', () => {
     function guard(e) {
         const target = currentTarget();
         if (!wasAuthed || authed() || !target) return;
+        // セルフレジ・券売機・呼び出しなど、上に重ねた画面のボタンでは出さない
+        const screen = document.querySelector('.screen.active');
+        if (!screen || !screen.contains(e.target)) return;
+        if (e.target.closest && e.target.closest('#seat-guide-overlay, #ticket-machine-root, #self-checkout-root, #touch-panel-overlay')) return;
         // 認証の画面と「ホーム」に戻るボタンは、そのまま押せる
         if (e.target.closest && e.target.closest('#manager-auth-modal, .back-btn')) return;
         e.preventDefault();
@@ -1235,4 +1239,29 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     window.addEventListener('pointerdown', guard, true);
     window.addEventListener('click', guard, true);
+})();
+
+// ------------------------------------------
+// 認証の入力欄で、ブラウザのパスワードマネージャーを出さない
+// （type="password" をやめて、CSSで ● 表示にする）
+// ------------------------------------------
+(function noPasswordManager() {
+    if (!(window.CSS && CSS.supports && CSS.supports('-webkit-text-security', 'disc'))) return;
+    function fix() {
+        document.querySelectorAll('input[type="password"]:not(#page-save-guard-input)').forEach((el) => {
+            el.type = 'text';
+            el.style.webkitTextSecurity = 'disc';
+            el.setAttribute('autocomplete', 'off');
+            el.setAttribute('autocapitalize', 'off');
+            el.setAttribute('spellcheck', 'false');
+            el.setAttribute('data-lpignore', 'true');
+            el.setAttribute('data-1p-ignore', 'true');
+            el.setAttribute('data-bwignore', 'true');
+        });
+    }
+    function start() {
+        fix();
+        new MutationObserver(fix).observe(document.body, { childList: true, subtree: true });
+    }
+    if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
 })();
