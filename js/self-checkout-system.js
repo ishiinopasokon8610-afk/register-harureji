@@ -292,7 +292,7 @@
         root.innerHTML = `
             <div class="sc-top">
                 <div><span class="sc-title">🛒 セルフレジ</span> <span class="sc-sub" id="sc-top-sub"></span></div>
-                <div><button type="button" class="sc-iconbtn" id="sc-fs-btn">⛶ 全画面</button></div>
+                <div><button type="button" class="sc-iconbtn notranslate" translate="no" onclick="openLanguageMenu()">🌐 Language</button> <button type="button" class="sc-iconbtn" id="sc-fs-btn">⛶ 全画面</button></div>
             </div>
             <div id="sc-view" style="flex:1;min-height:0;display:flex;flex-direction:column;"></div>
             <button type="button" class="sc-lock" id="sc-lock-btn" title="終了（店員認証）">🔒</button>`;

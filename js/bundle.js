@@ -4307,7 +4307,12 @@ function openLanguageMenu() {
     if (typeof playSound === 'function') playSound('click');
     ensureGoogleTranslateLoaded();
     const modal = document.getElementById('language-menu-modal');
-    if (modal) modal.style.display = 'flex';
+    if (modal) {
+        if (modal.parentNode !== document.body) document.body.appendChild(modal);
+        if (document.getElementById('seat-guide-overlay')) modal.style.setProperty('z-index', '2147483120', 'important');
+        else modal.style.removeProperty('z-index');
+        modal.style.display = 'flex';
+    }
 }
 function closeLanguageMenu() {
     if (typeof playSound === 'function') playSound('click');
@@ -4326,6 +4331,8 @@ function restoreOriginalLanguage() {
     clearGoogleTranslateCookieAndReload();
 }
 function clearGoogleTranslateCookieAndReload() {
+    const sg = document.getElementById('seat-guide-overlay');
+    if (sg) { try { sessionStorage.setItem('haru_sg_tab', sg.dataset.tab || 'call'); } catch (e) {} }
     const parts = location.hostname.split('.');
     const domains = ['', location.hostname];
     for (let i = 0; i < parts.length - 1; i++) domains.push('.' + parts.slice(i).join('.'));
@@ -4346,6 +4353,12 @@ function clearGoogleTranslateCookieAndReload() {
     }
     location.reload();
 }
+// 注文が終わったら、次のお客様のために日本語へ戻す（日本語なら何もしない）
+window.haruBackToJapanese = function () {
+    let lang = 'ja';
+    try { lang = localStorage.getItem('pos_ui_language') || 'ja'; } catch (e) {}
+    if (lang !== 'ja') restoreOriginalLanguage();
+};
 function setAppLanguage(langCode) {
     if (typeof playSound === 'function') playSound('click');
     if (langCode === 'ja') {
@@ -7665,31 +7678,15 @@ haruBundle.add("touch-panel-language-button-system.js", function () {
             historyBtn.parentNode.insertBefore(langBtn, historyBtn);
         });
     }
-    let tpLangObserver = null;
-    function ensureTpLangObserver(overlay) {
-        if (tpLangObserver || !overlay) return;
-        tpLangObserver = new MutationObserver(function () {
-            tpInsertLanguageButtons();
-        });
-        tpLangObserver.observe(overlay, { childList: true, subtree: true });
+    new Image().src = LANG_ICON_URL; // アイコンも先に読んでおく
+    // 画面が描かれる前に上のボタンをまとめて入れる（あとから出てくるように見せない）
+    function tpInsertTopButtons() {
+        if (!document.getElementById('touch-panel-overlay')) return;
+        if (typeof injectGenreBgButtonIfStaff === 'function') injectGenreBgButtonIfStaff();
+        if (typeof injectGenreGridSettingsButton === 'function') injectGenreGridSettingsButton();
+        tpInsertLanguageButtons();
     }
-    (function hookOverlayCreationForLangButton() {
-        function tryHook() {
-            if (typeof window.getOrCreateTouchPanelOverlay !== 'function') {
-                setTimeout(tryHook, 300);
-                return;
-            }
-            const original = window.getOrCreateTouchPanelOverlay;
-            window.getOrCreateTouchPanelOverlay = function (...args) {
-                const overlay = original.apply(this, args);
-                ensureTpLangObserver(overlay);
-                tpInsertLanguageButtons();
-                return overlay;
-            };
-        }
-        tryHook();
-    })();
-    setInterval(tpInsertLanguageButtons, 800);
+    new MutationObserver(tpInsertTopButtons).observe(document.documentElement, { childList: true, subtree: true });
 })();
 });
 /* ===================== call-staff-barcode-onetime-fix.js ===================== */
@@ -12349,7 +12346,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.125';
+const APP_VERSION = 'v3.0.126';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -24742,7 +24739,12 @@ haruBundle.add("seat-guide-call-system.js", function () {
     tickets = next;
     saveLocal();
     refreshBlock();
-    if ($('seat-guide-overlay') && !ui.result && ui.tab === 'reg') renderOverlay();
+    if ($('seat-guide-overlay') && !ui.result) { // 呼び出し画面の「お待ちのお客様」もすぐ更新
+      var sc = document.querySelector('#seat-guide-overlay .sg-body'), top = sc ? sc.scrollTop : 0;
+      renderOverlay();
+      sc = document.querySelector('#seat-guide-overlay .sg-body');
+      if (sc) sc.scrollTop = top; // 見ていた位置はそのまま
+    }
   }
   function onCalling(snap) {
     var v = null;
@@ -25015,7 +25017,10 @@ haruBundle.add("seat-guide-call-system.js", function () {
     try { history.replaceState(history.state, '', mode ? LOCK_HASH[mode] : '#home'); } catch (e) {}
   }
   function restoreLock() {
+    var back = ''; // 言語の切り替えで読み直した時は、開いていた画面に戻す
+    try { back = sessionStorage.getItem('haru_sg_tab') || ''; sessionStorage.removeItem('haru_sg_tab'); } catch (e) {}
     var mode = getLock();
+    if (!mode && back) { openOverlay(back); return; }
     if (!mode) { // URL に # が残っているだけでは開かない
       if (/^#seat-/.test(location.hash)) history.replaceState(history.state, '', '#home');
       return;
@@ -25084,7 +25089,7 @@ haruBundle.add("seat-guide-call-system.js", function () {
     if (!findFreeTable(tk)) { setCalling(null); renderOverlay(); return; } // 呼んでいる間に満席になった
     if (auto.at !== calling.at) { auto.at = calling.at; auto.waited = 0; auto.idle = 0; }
     if (!callPanelShowing()) { // 「新しく受付する」のまま放置されたら、呼び出し画面に戻す
-      if (!ui.cnt && !ui.pw && ++auto.idle >= 30) { auto.idle = 0; ui.dismissAt = 0; renderOverlay(); }
+      if (!ui.cnt && !ui.pw && ++auto.idle >= 30) { auto.idle = 0; ui.dismissAt = 0; renderOverlay(); speakCall(); } // 戻る時は声でも呼ぶ
       return;
     }
     if (ui.wrong >= WRONG_MAX) return; // 店員を待つ
@@ -25107,9 +25112,13 @@ haruBundle.add("seat-guide-call-system.js", function () {
     try { if (typeof playSound === 'function') playSound('error'); } catch (e) {}
     renderOverlay();
   }
+  function closeResult() {
+    ui.result = null; renderOverlay();
+    if (window.haruBackToJapanese) window.haruBackToJapanese();
+  }
   function scheduleResultClose(ms) {
     clearTimeout(resultTimer);
-    resultTimer = setTimeout(function () { ui.result = null; renderOverlay(); }, ms);
+    resultTimer = setTimeout(closeResult, ms);
   }
   function ensureStyle() {
     if ($('seat-guide-style')) return;
@@ -25184,7 +25193,8 @@ haruBundle.add("seat-guide-call-system.js", function () {
   function renderOverlayInner() {
     var o = $('seat-guide-overlay');
     if (!o) return;
-    var top = '<div class="sg-top" style="justify-content:flex-end;background:transparent"><button class="sg-x" id="sg-close" aria-label="長押しで閉じる" title="長押しで閉じる" style="color:#8a7a68">×</button></div>';
+    o.dataset.tab = ui.tab;
+    var top = '<div class="sg-top" style="justify-content:flex-end;background:transparent"><button type="button" class="notranslate" translate="no" onclick="openLanguageMenu()" style="margin-right:auto;background:#33475f;color:#fff;border:0;border-radius:999px;padding:9px 16px;font-size:14px;font-weight:700;cursor:pointer">🌐 Language</button><button class="sg-x" id="sg-close" aria-label="長押しで閉じる" title="長押しで閉じる" style="color:#8a7a68">×</button></div>';
     if (ui.result) {
       var r = ui.result, h;
       if (r.type === 'guide') {
@@ -25270,7 +25280,7 @@ haruBundle.add("seat-guide-call-system.js", function () {
     var b = ev.target.closest('[data-act]');
     if (!b) return;
     var act = b.getAttribute('data-act'), v = b.getAttribute('data-v');
-    if (act === 'ok') { clearTimeout(resultTimer); ui.result = null; return renderOverlay(); }
+    if (act === 'ok') { clearTimeout(resultTimer); return closeResult(); }
     if (act === 'tab') { click(); ui.tab = v; ui.ans = {}; ui.cnt = ''; ui.pw = ''; ui.calling = ''; ui.msg = ''; return renderOverlay(); }
     if (act === 'key') {
       click(); ui.msg = '';
@@ -25287,7 +25297,13 @@ haruBundle.add("seat-guide-call-system.js", function () {
     }
     if (act === 'sym') { click(); ui.msg = ''; ui.pw = v; return renderOverlay(); }
     if (act === 'reg') return doRegister();
-    if (act === 'dismisscall') { click(); if (calling) ui.dismissAt = calling.at; ui.msg = ''; return renderOverlay(); }
+    if (act === 'dismisscall') {
+      click(); ui.msg = '';
+      // 3回間違えた呼び出しは取り下げて「後で呼び出し」にする（勝手に出直さない）
+      if (calling && ui.wrong >= WRONG_MAX && tickets[calling.no]) { ui.calling = calling.no; ui.wrong = 0; return doLater(); }
+      if (calling) ui.dismissAt = calling.at;
+      return renderOverlay();
+    }
     if (act === 'callsym') {
       if (!callPanelShowing() || ui.busy) return;
       var tk = tickets[calling.no];
@@ -26061,7 +26077,7 @@ haruBundle.add("ticket-machine-system.js", function () {
         if (r) return r;
         r = document.createElement('div');
         r.id = 'ticket-machine-root';
-        r.innerHTML = '<div class="tm-top"><div class="tm-title">ご注文受付</div><ol class="tm-steps" id="tm-steps"></ol></div>' +
+        r.innerHTML = '<div class="tm-top"><div class="tm-title">ご注文受付</div><button type="button" class="notranslate" translate="no" onclick="openLanguageMenu()" style="flex:0 0 auto;margin-left:auto;background:rgba(255,255,255,.18);color:#fff;border:0;border-radius:8px;padding:8px 12px;font-size:14px;font-weight:700;cursor:pointer">🌐 Language</button><ol class="tm-steps" id="tm-steps"></ol></div>' +
             '<div id="tm-view" style="flex:1;min-height:0;display:flex;flex-direction:column"></div>' +
             '<button type="button" class="tm-lock" title="戻る（店長認証）">🔒</button>';
         document.body.appendChild(r);
@@ -26135,7 +26151,18 @@ haruBundle.add("ticket-machine-system.js", function () {
         sound('beep');
         renderCart();
     }
+    const CART_KEY = 'pos_sync_ticket_cart';
+    function saveCart() {
+        try {
+            if (items.length) localStorage.setItem(CART_KEY, JSON.stringify(items));
+            else localStorage.removeItem(CART_KEY);
+        } catch (e) {}
+    }
+    function loadCart() {
+        try { const a = JSON.parse(localStorage.getItem(CART_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
+    }
     function renderCart() {
+        saveCart();
         const r = root(), box = r.querySelector('.tm-lines');
         if (!box) return;
         box.innerHTML = items.length ? '' : '<div class="tm-hint">商品を選んでください</div>';
@@ -26184,7 +26211,7 @@ haruBundle.add("ticket-machine-system.js", function () {
         };
         try { channel.publish('self-checkout-order', order); } catch (e) { console.warn('[券売機] 送信に失敗:', e); return fail(); }
         lastOrder = order;
-        items = []; view = 'done'; sound('success'); render();
+        items = []; saveCart(); view = 'done'; sound('success'); render();
         clearTimeout(doneTimer);
         doneTimer = setTimeout(reset, DONE_MS);
     }
@@ -26198,13 +26225,18 @@ haruBundle.add("ticket-machine-system.js", function () {
     }
     function reset() {
         clearTimeout(doneTimer);
+        const ordered = view === 'done';
         items = []; genre = 'すべて'; view = 'menu'; lastOrder = null; cartOpen = false; lastTouch = Date.now();
+        saveCart();
         render();
+        if (ordered && window.haruBackToJapanese) window.haruBackToJapanese();
     }
     function show() {
         root().style.display = 'flex';
         document.body.classList.add('tm-on');
+        const saved = loadCart(); // 読み直す前に選んでいた商品
         reset();
+        if (saved.length) { items = saved; render(); }
     }
     function start() {
         try { localStorage.setItem(MODE_KEY, '1'); } catch (e) { alert('この端末では券売機を始められません（保存できません）'); return; }
@@ -26218,7 +26250,7 @@ haruBundle.add("ticket-machine-system.js", function () {
     function exit() {
         try { localStorage.removeItem(MODE_KEY); } catch (e) {   }
         clearTimeout(doneTimer);
-        items = [];
+        items = []; saveCart(); view = 'menu';
         hideTouchGuide();
         unlockEsc();
         const r = $('ticket-machine-root'); if (r) r.style.display = 'none';
