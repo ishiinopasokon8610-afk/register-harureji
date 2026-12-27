@@ -12360,7 +12360,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.129';
+const APP_VERSION = 'v3.0.130';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -28063,12 +28063,22 @@ window.addEventListener('load', () => {
         close.style.cssText = 'margin-top:14px;padding:10px 32px;border:0;border-radius:8px;background:#d32f2f;color:#fff;font-size:16px;font-weight:700';
         close.onclick = () => { center.style.display = 'none'; };
         document.body.append(corner, center);
+        // 全画面（タッチパネルなど）の時は、全画面になっている要素の中に入れないと画面に出ない
+        const bringToFront = () => {
+            const full = document.fullscreenElement || document.webkitFullscreenElement;
+            const host = full && full !== document.documentElement ? full : document.body;
+            [corner, center].forEach(el => { if (el.parentNode !== host) host.appendChild(el); });
+        };
+        document.addEventListener('fullscreenchange', bringToFront);
+        document.addEventListener('webkitfullscreenchange', bringToFront);
+        setInterval(bringToFront, 2000); // 画面が描き直されて消えた時も出し直す
         let wasLow = false;
         const update = () => {
             const low = !battery.charging && Math.round(battery.level * 100) <= 20;
             corner.style.display = low ? 'block' : 'none';
             if (low !== wasLow) center.style.display = low ? 'block' : 'none'; // 閉じた後は、充電して解消するまで出し直さない
             wasLow = low;
+            bringToFront();
         };
         battery.addEventListener('levelchange', update);
         battery.addEventListener('chargingchange', update);
