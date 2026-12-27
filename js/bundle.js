@@ -42,7 +42,7 @@ window.haruBundle = (function () {
 /* ===================== device-local-keys（この端末だけの設定は同期しない） ===================== */
 // 言語と「タッチパネルを開いている」などの状態は端末ごと。メニューの設定だけは共有する。
 window.haruIsDeviceLocalKey = function (key) {
-  if (key === 'pos_ui_language') return true;
+  if (key === 'pos_ui_language' || key === 'pos_seat_guide_lock') return true; // 開いている画面は端末ごと
   if (!/touch|kiosk|^pos_tp_/i.test(key)) return false;
   return !/^pos_touch_panel_(bg_url|reco_jans|promo_text|genre_bg|genre_grid_settings|hidden_jans|kiosk_pin|img_|desc_|variations_)/.test(key);
 };
@@ -12349,7 +12349,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.123';
+const APP_VERSION = 'v3.0.124';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
