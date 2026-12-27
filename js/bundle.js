@@ -12349,7 +12349,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.124';
+const APP_VERSION = 'v3.0.125';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -17098,6 +17098,24 @@ function isLocalManagerBarcode(val) {
 function isFirebaseAuthReady() {
     return typeof firebase !== 'undefined' && typeof firebase.auth === 'function';
 }
+// 案内画面などの認証も、ホームの「店長認証」と同じ番号で通す（全角数字もOK）
+window.haruCheckManagerCode = async function (input) {
+    const val = String(input || '').replace(/[０-９Ａ-Ｚａ-ｚ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).trim();
+    if (!val) return false;
+    if (isLocalManagerBarcode(val)) return true;
+    if (!navigator.onLine || !isFirebaseAuthReady()) return false;
+    try {
+        const auth = firebase.auth();
+        const wasSignedIn = !!auth.currentUser;
+        await auth.setPersistence(firebase.auth.Auth.Persistence.SESSION).catch(() => {});
+        await auth.signInWithEmailAndPassword(MANAGER_AUTH_EMAIL, MANAGER_AUTH_PREFIX + val);
+        if (!wasSignedIn) await auth.signOut(); // 確認だけして、店長ログインは残さない
+        return true;
+    } catch (e) {
+        console.warn('店長認証に失敗しました:', (e && e.code) || e);
+        return false;
+    }
+};
 (function setManagerAuthSessionPersistence() {
     function tryHook() {
         if (!isFirebaseAuthReady()) {
@@ -24988,17 +25006,20 @@ haruBundle.add("seat-guide-call-system.js", function () {
   var auto = { on: false, at: 0, waited: 0, idle: 0, pause: 0 };
   function autoOn() { return auto.on; }
   // 再読み込みしても戻れるように、開いている画面を記録して URL の # にも出す
-  var LOCK_KEY = 'pos_seat_guide_lock';
+  var LOCK_KEY = 'pos_sync_seat_guide_lock'; // pos_sync_ はほかの端末に配られない
+  try { localStorage.removeItem('pos_seat_guide_lock'); } catch (e) {} // 前に配られた記録を消す
   var LOCK_HASH = { auto: '#seat-auto', call: '#seat-call' };
   function getLock() { try { return localStorage.getItem(LOCK_KEY) || ''; } catch (e) { return ''; } }
   function setLock(mode) {
     try { if (mode) localStorage.setItem(LOCK_KEY, mode); else localStorage.removeItem(LOCK_KEY); } catch (e) {}
     try { history.replaceState(history.state, '', mode ? LOCK_HASH[mode] : '#home'); } catch (e) {}
   }
-  var startHash = location.hash; // ほかの処理が # を書き換える前に覚える
   function restoreLock() {
-    var mode = getLock() || (startHash === '#seat-auto' ? 'auto' : startHash === '#seat-call' ? 'call' : '');
-    if (!mode) return;
+    var mode = getLock();
+    if (!mode) { // URL に # が残っているだけでは開かない
+      if (/^#seat-/.test(location.hash)) history.replaceState(history.state, '', '#home');
+      return;
+    }
     auto.on = mode === 'auto';
     openOverlay(auto.on ? 'reg' : 'call');
   }
@@ -25021,17 +25042,29 @@ haruBundle.add("seat-guide-call-system.js", function () {
       '<div style="font-size:20px;font-weight:900">🔑 店長認証</div><p>店長バーコードを読み取ってください</p>' +
       '<input type="text" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" style="-webkit-text-security:disc;width:100%;padding:10px;font-size:20px;box-sizing:border-box">' +
       '<div class="m" style="color:#c62828;min-height:22px;margin:6px 0"></div>' +
-      '<button type="button" style="padding:8px 24px">戻る</button></div>';
+      '<button type="button" class="ok" style="padding:8px 24px;margin-right:12px;background:#2e7d32;color:#fff;border:0;border-radius:8px;font-weight:bold">認証して開く</button>' +
+      '<button type="button" class="ng" style="padding:8px 24px">戻る</button></div>';
     document.body.appendChild(d);
     var input = d.querySelector('input');
     var back = setTimeout(function () { d.remove(); }, 30000);
     function end() { clearTimeout(back); d.remove(); }
-    d.querySelector('button').onclick = end;
+    d.querySelector('.ng').onclick = end;
+    var busy = false;
+    function auth() {
+      if (busy) return;
+      busy = true;
+      window.haruCheckManagerCode(input.value).then(function (ok) {
+        busy = false;
+        if (!d.isConnected) return; // 「戻る」で閉じたあとは何もしない
+        if (!ok) { input.value = ''; d.querySelector('.m').textContent = '認証できませんでした'; input.focus(); return; }
+        end(); auto.on = false; setLock(''); closeOverlay();
+      });
+    }
+    d.querySelector('.ok').onclick = function () { auth(); if ($('sg-auth')) input.focus(); };
     input.onkeydown = function (ev) {
       if (ev.key !== 'Enter') return;
       ev.preventDefault(); ev.stopPropagation();
-      if (managerCodes().indexOf(input.value.trim()) < 0) { input.value = ''; d.querySelector('.m').textContent = '認証できませんでした'; return; }
-      end(); auto.on = false; setLock(''); closeOverlay();
+      auth();
     };
     input.focus();
   }
@@ -27821,15 +27854,27 @@ window.addEventListener('load', () => {
         var d = box('tp-del-auth', 2147483550, '<div style="font-size:28px">🔑 店長認証</div>' +
             '<div>' + (codes.length ? '店長バーコードを読み取ってください' : '店長のバーコードを担当者管理で登録してください') + '</div>' +
             '<input type="text" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" style="-webkit-text-security:disc;font-size:24px;padding:10px;width:min(320px,80vw)">' +
-            '<div class="m" style="color:#c62828;min-height:24px"></div><button type="button" style="font-size:20px;padding:10px 32px">戻る</button>');
+            '<div class="m" style="color:#c62828;min-height:24px"></div><button type="button" class="ok" style="font-size:20px;padding:10px 32px;margin-right:12px;background:#2e7d32;color:#fff;border:0;border-radius:8px">認証して開く</button>' +
+            '<button type="button" class="ng" style="font-size:20px;padding:10px 32px">戻る</button>');
         var input = d.querySelector('input');
-        d.querySelector('button').onclick = function () { d.remove(); };
+        d.querySelector('.ng').onclick = function () { d.remove(); };
+        var busy = false;
+        function auth() {
+            if (busy) return;
+            busy = true;
+            window.haruCheckManagerCode(input.value).then(function (passed) {
+                busy = false;
+                if (!d.isConnected) return;
+                if (!passed) { input.value = ''; d.querySelector('.m').textContent = '認証できませんでした'; input.focus(); return; }
+                d.remove(); ok();
+            });
+        }
+        d.querySelector('.ok').onclick = function () { auth(); if ($('tp-del-auth')) input.focus(); };
         input.onkeydown = function (ev) {
             ev.stopPropagation();
             if (ev.key !== 'Enter') return;
             ev.preventDefault();
-            if (codes.indexOf(input.value.trim()) < 0) { input.value = ''; d.querySelector('.m').textContent = '認証できませんでした'; return; }
-            d.remove(); ok();
+            auth();
         };
         input.focus();
     }
