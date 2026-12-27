@@ -8879,13 +8879,27 @@ function tpHandleAutomationBarcodeLongPressComplete(index) {
             };
             blockEl.addEventListener('pointerdown', start);
             blockEl.addEventListener('pointerup', cancel);
-            blockEl.addEventListener('pointerleave', cancel);
-            blockEl.addEventListener('pointercancel', cancel);
+            const cancelUnlessTouch = (e) => { if (e.pointerType !== 'touch') cancel(); };
+            blockEl.addEventListener('pointerleave', cancelUnlessTouch);
+            blockEl.addEventListener('pointercancel', cancelUnlessTouch);
+            window.haruGuardTouchHold(blockEl, cancel);
             blockEl.addEventListener('contextmenu', (e) => e.preventDefault());
         };
     }
     tryHook();
 })();
+// タッチの長押し用。指が少し揺れただけでもブラウザは pointercancel を出すので、
+// タッチの時は指の移動距離（24px超）と指を離したかどうかで取り消しを判断する
+window.haruGuardTouchHold = function (el, cancel) {
+    let x = 0, y = 0;
+    el.style.webkitTouchCallout = 'none';
+    el.addEventListener('touchstart', (e) => { x = e.touches[0].clientX; y = e.touches[0].clientY; }, { passive: true });
+    el.addEventListener('touchmove', (e) => {
+        if (Math.hypot(e.touches[0].clientX - x, e.touches[0].clientY - y) > 24) cancel();
+    }, { passive: true });
+    el.addEventListener('touchend', cancel);
+    el.addEventListener('touchcancel', cancel);
+};
 const TP_DISCOUNT_ROW_LONG_PRESS_MS = 2000;
 function tpAttachDiscountRowLongPress(tr, index) {
     let pressTimer = null;
@@ -12346,7 +12360,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.128';
+const APP_VERSION = 'v3.0.129';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -24233,8 +24247,14 @@ function buildAutomationBarcodeBlock(item) {
         startPress();
     });
     block.addEventListener('pointerup', () => endPress(true));
-    block.addEventListener('pointerleave', () => endPress(false));
-    block.addEventListener('pointercancel', () => endPress(false));
+    const endUnlessTouch = (e) => { if (e.pointerType !== 'touch') endPress(false); };
+    block.addEventListener('pointerleave', endUnlessTouch);
+    block.addEventListener('pointercancel', endUnlessTouch);
+    window.haruGuardTouchHold(block, () => {
+        // 指を離した時の処理は pointerup が先に済ませているので、ここは取り消しだけ
+        pressed = false;
+        clearPress();
+    });
     block.addEventListener('contextmenu', (e) => e.preventDefault());
     return block;
 }
