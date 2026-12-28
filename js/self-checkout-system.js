@@ -757,7 +757,7 @@
             clearSavedCart();
             setView('thanks');
             if (S.thanksTimer) clearTimeout(S.thanksTimer);
-            S.thanksTimer = setTimeout(() => { S.thanksTimer = null; if (isSelfMode()) { S.memberBarcode = ''; setView('start'); } }, 8000);
+            S.thanksTimer = setTimeout(() => { S.thanksTimer = null; if (isSelfMode()) { S.memberBarcode = ''; setView('start'); if (window.haruBackToJapanese) window.haruBackToJapanese(); } }, 8000);
         } else if (d.status === 'cancelled' || d.status === 'discarded') {
             // レジ側で取り消された：商品はそのまま残し、最初の画面に戻す
             S.order = null;
