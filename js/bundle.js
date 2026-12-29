@@ -12362,7 +12362,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.131';
+const APP_VERSION = 'v3.0.132';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -18309,7 +18309,9 @@ function performCloseBusiness(diff) {
     if (closingBusinessNow) return;
     closingBusinessNow = true;
     setTimeout(() => { closingBusinessNow = false; }, 3000);
-    try { if (typeof dailyReportOnClose === 'function') dailyReportOnClose(diff); } catch (e) { console.warn('日報の保存に失敗しました:', e); }
+    // ログアウトしてから日報の保存が終わるまで「閉局中です」を出す
+    if (window.haruReportBusy && typeof dailyReportOnClose === 'function') window.haruReportBusy(true);
+    try { if (typeof dailyReportOnClose === 'function') dailyReportOnClose(diff); } catch (e) { console.warn('日報の保存に失敗しました:', e); if (window.haruReportBusy) window.haruReportBusy(false); }
     localStorage.setItem('pos_business_closed', 'true');
     if (diff !== 0) {
         const closedByName = (typeof activeClerkName !== 'undefined' && activeClerkName) ? activeClerkName : null;
@@ -28779,4 +28781,31 @@ html.pos-night-mode body #hu-dine button[aria-pressed="true"] { background:#1b5e
       return r;
     };
   })();
+})();
+
+/* ===================== 伝票の見出し ===================== */
+(function () {
+  function shown(id) { var e = document.getElementById(id); return !!e && getComputedStyle(e).display !== 'none'; }
+  setInterval(function () {
+    if (window.haruBill) { // 伝票では人数を聞かないので「（1名）」は出さない
+      var top = document.querySelector('#touch-panel-overlay .tp-topbar');
+      if (top) document.createTreeWalker(top, 4, { acceptNode: function (t) {
+        if (/（1名）/.test(t.nodeValue)) t.nodeValue = t.nodeValue.replace('（1名）', ''); return 3; } }).nextNode();
+    }
+  }, 300);
+})();
+
+/* ===================== 日報を作っている間だけ「閉局中です」 ===================== */
+(function () {
+  var count = 0;
+  window.haruReportBusy = function (on) {
+    count = Math.max(0, count + (on ? 1 : -1));
+    var o = document.getElementById('haru-closing');
+    if (count && !o) {
+      o = document.createElement('div'); o.id = 'haru-closing';
+      o.style.cssText = 'position:fixed;inset:0;z-index:2147482000;background:#111c33;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px';
+      o.innerHTML = '<div style="font-size:48px;font-weight:900">閉局中です</div><div style="margin-top:16px;font-size:18px">日報を保存しています。このままお待ちください</div>';
+      document.body.appendChild(o);
+    } else if (!count && o) o.remove();
+  };
 })();

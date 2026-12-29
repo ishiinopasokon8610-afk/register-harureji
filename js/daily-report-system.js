@@ -816,7 +816,7 @@
             const files = x[0];
             if (x[1]) files.push({ path: folderOf(r) + '/レジ締レシート_' + r.date + '.png', blob: x[1] });
             return deliver(dir, files, folderOf(r) + '.zip');
-        }).catch(e => { console.warn('日報の保存に失敗しました:', e); toast('日報の保存に失敗しました。「過去の日報・再発行」から保存してください'); });
+        }).catch(e => { console.warn('日報の保存に失敗しました:', e); toast('日報の保存に失敗しました。「過去の日報・再発行」から保存してください'); }).finally(() => { if (window.haruReportBusy) window.haruReportBusy(false); });
     };
 
     // ---------- 画面（売上管理画面のパネル／再発行ウィンドウ） ----------
