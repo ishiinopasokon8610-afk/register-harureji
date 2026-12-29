@@ -12373,7 +12373,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.134';
+const APP_VERSION = 'v3.0.135';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -21526,6 +21526,17 @@ function injectGenreGridSettingsButtonIntoActionSheet(rootId) {
         openTpGenreGridSettingModal();
     };
     list.insertBefore(btn, firstBtn);
+    const cancelBtn = document.createElement('button');
+    cancelBtn.className = 'tp-btn tp-primary';
+    cancelBtn.style.cssText = 'width:100%;background:#e65100';
+    cancelBtn.textContent = '↩️ 注文の取り消し（商品ごと）';
+    cancelBtn.onclick = function () {
+        const n = typeof touchPanelState !== 'undefined' ? Number(touchPanelState.table) : 0;
+        if (!n) { alert('先にテーブルを選んでください'); return; }
+        root.remove();
+        tpRequestManagerThen(() => window.haruCancelOrders(n));
+    };
+    list.insertBefore(cancelBtn, firstBtn);
     if (typeof touchPanelState === 'undefined' || touchPanelState.mode !== 'customer') return;
     const seat = document.createElement('button');
     seat.className = 'tp-btn tp-primary';
