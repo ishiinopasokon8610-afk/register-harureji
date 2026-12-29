@@ -12362,7 +12362,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.132';
+const APP_VERSION = 'v3.0.133';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -19571,7 +19571,10 @@ haruBundle.add("firebase-sync-system.js", function () {
         const v = snap.val();
         if (!v || typeof v.d !== 'string' || !v.n) return;
         if (durable) {
-            st.queue = st.queue.then(() => processEvent(id, v, durable, gen)).catch(() => {});
+            // 自分が送ったデータは手元にあるので、読み直さない
+      if (v.s === DEVICE_TAG && /^(products|history|timecard|customers)-sync$/.test(v.n)) { bump(v.t, id); return; }
+      // 1件ごとに一息入れて、まとめて受信しても画面が固まらないようにする
+      st.queue = st.queue.then(() => new Promise(r => setTimeout(r, 0))).then(() => processEvent(id, v, durable, gen)).catch(() => {});
         } else {
             st.queueLive = st.queueLive.then(() => processEvent(id, v, durable, gen)).catch(() => {});
         }
@@ -19628,7 +19631,9 @@ haruBundle.add("firebase-sync-system.js", function () {
         const saved = loadLastSeenFor(st.hash);
         if (saved.t && saved.t > serverNow() + 5 * 60 * 1000) { saved.t = 0; saved.id = ''; }
         const first = !saved.t;
-        st.lastSeen = saved.t || (serverNow() - 10000);
+        // 同期の記録が残っている時間内に起動したなら、全データの取り寄せは不要
+    st.needsFullSync = !saved.t || (serverNow() - saved.t > DURABLE_TTL_MS - 60 * 60 * 1000);
+    st.lastSeen = saved.t || (serverNow() - 10000);
         st.lastSeenId = saved.id || '';
         st.attachLastId = saved.id || '';
         st.seen = new Set();
@@ -19887,7 +19892,8 @@ haruBundle.add("firebase-sync-system.js", function () {
         serverNow,
         encryptJson,
         decryptJson,
-        getStats() {
+        needsFullSync() { return st.needsFullSync !== false; },
+    getStats() {
             const lags = stats.lags.map(x => x.lagMs);
             const avg = lags.length ? Math.round(lags.reduce((a, b) => a + b, 0) / lags.length) : 0;
             const max = lags.length ? Math.max.apply(null, lags) : 0;
@@ -20561,6 +20567,7 @@ window.requestFullSync = requestFullSync;
 function maybeAutoRequestFullSync() {
     let last = 0;
     try { last = Number(localStorage.getItem(FULL_SYNC_STAMP_KEY)) || 0; } catch (e) {   }
+    if (window.PosSync && window.PosSync.needsFullSync && !window.PosSync.needsFullSync()) return;
     if (Date.now() - last > FULL_SYNC_AUTO_INTERVAL_MS) requestFullSync();
 }
 window.addEventListener('pos-sync-ready', maybeAutoRequestFullSync);
@@ -24715,6 +24722,7 @@ haruBundle.add("seat-guide-call-system.js", function () {
   }
   // 受付画面で聞く項目：席は「どちらでも」を足し、大人数なら分けてよいかも聞く
   var SPLIT_FROM = 5;
+  var SPLIT_SIZE = 4; // 「分けてもOK」のとき、1テーブルに案内する人数の上限
   function askList() {
     var list = questions().map(function (q) {
       if (q.o.indexOf('テーブル') < 0 && q.o.indexOf('カウンター') < 0) return q;
@@ -24940,6 +24948,13 @@ haruBundle.add("seat-guide-call-system.js", function () {
     for (var i = 1; i <= max; i++) { if (!occ.has(i) && !(window.haruPanels && window.haruPanels.people(i))) return i; }
     return 0;
   }
+  function freeList(tk) {
+    var f = window.haruPanels && window.haruPanels.free(tk, true);
+    if (f !== undefined) return f;
+    var occ = occupiedSet(), max = tableCount(), list = [];
+    for (var i = 1; i <= max; i++) { if (!occ.has(i) && !(window.haruPanels && window.haruPanels.people(i))) list.push(i); }
+    return list;
+  }
   function occupy(n) {
     try { if (typeof markTouchPanelTableOccupied === 'function') markTouchPanelTableOccupied(n); } catch (e) {}
     try { if (typeof refreshTouchPanelTableGridIfVisible === 'function') refreshTouchPanelTableGridIfVisible(); } catch (e) {}
@@ -25027,6 +25042,20 @@ haruBundle.add("seat-guide-call-system.js", function () {
     var tk = tickets[no];
     if (!tk) { fail('この受付は、すでにありません'); return; }
     var table = findFreeTable(tk);
+    var split = /：分けてもOK/.test(tk.ex || '');
+    var solo = /：カウンター/.test(tk.ex || ''); // カウンターはいつでも1人1席
+    var seats = [];
+    if (solo) {
+      var count = parseInt(tk.n, 10) || 1, open = freeList(tk);
+      if (/：一緒がいい/.test(tk.ex || '')) { // 一緒がいい場合は番号が続いている席
+        for (var i = 0; i + count <= open.length; i++) {
+          if (open[i + count - 1] - open[i] === count - 1) { seats = open.slice(i, i + count); break; }
+        }
+      } else if (open.length >= count) {
+        seats = open.slice(0, count);
+      }
+      table = seats[0] || 0;
+    }
     if (!table) {
       ui.result = { type: 'full', no: no };
       say('ただいま まんせき です。 しばらく おまち ください');
@@ -25038,12 +25067,25 @@ haruBundle.add("seat-guide-call-system.js", function () {
     removeTicket(no, function (ok) {
       ui.busy = false;
       if (!ok) { ui.calling = ''; fail('この受付は、すでに案内されたか、消えています'); return; }
-      occupy(table);
-      if (window.haruPanels) window.haruPanels.set(table, { people: tk.n, welcome: Date.now() });
-      ui.result = { type: 'guide', no: no, table: table, n: tk.n, ex: tk.ex };
+      // 「分けてもOK」なら、空いている分だけ複数のテーブルに分ける
+      var total = parseInt(tk.n, 10) || 0;
+      var need = solo ? total : split ? Math.ceil(total / SPLIT_SIZE) : 1;
+      var tables = [], t = table;
+      while (t && tables.indexOf(t) < 0) {
+        tables.push(t);
+        occupy(t);
+        // 次の空席を探す前に、この席を「使用中」にしておく
+        if (window.haruPanels) window.haruPanels.set(t, { people: total, welcome: Date.now() });
+        t = tables.length < need ? (solo ? seats[tables.length] : findFreeTable(tk)) : 0;
+      }
+      // 実際に確保できたテーブル数で人数を割り振る
+      if (window.haruPanels) tables.forEach(function (x, i) {
+        window.haruPanels.set(x, { people: Math.floor(total / tables.length) + (i < total % tables.length ? 1 : 0) });
+      });
+      ui.result = { type: 'guide', no: no, table: tables.join('・'), n: tk.n, ex: tk.ex };
       ui.calling = ''; ui.msg = '';
       if (calling && calling.no === String(no)) setCalling(null);
-      say(kana(table) + 'ばん の てーぶる へ どうぞ');
+      say(tables.map(function (x) { return kana(x) + 'ばん'; }).join(' と ') + (solo ? ' の おせき へ どうぞ' : ' の てーぶる へ どうぞ'));
       scheduleResultClose(15000);
       refreshBlock();
       renderOverlay();
@@ -25280,7 +25322,7 @@ haruBundle.add("seat-guide-call-system.js", function () {
       var r = ui.result, h;
       if (r.type === 'guide') {
         h = '<div style="font-size:20px;font-weight:800">' + esc(r.no) + '番のお客様' + (r.n ? '（' + esc(r.n) + '名様）' : '') + '</div>' +
-            '<div class="sg-big">' + esc(r.table) + '</div><h2>番テーブルへどうぞ</h2>' + (r.ex ? '<div style="font-size:16px">' + esc(r.ex) + '</div>' : '');
+            '<div class="sg-big">' + esc(r.table) + '</div><h2>' + (/：カウンター/.test(r.ex || '') ? '番のお席へどうぞ' : '番テーブルへどうぞ') + '</h2>' + (r.ex ? '<div style="font-size:16px">' + esc(r.ex) + '</div>' : '');
       } else if (r.type === 'full') {
         h = '<div style="font-size:64px">🙇</div><h2>ただいま満席です</h2>' +
             '<div style="font-size:16px;color:#8a7a68">' + esc(r.no) + '番の受付は残っています。<br>空きが出たら、もう一度「呼び出す」を押してください。</div>';
@@ -27879,12 +27921,13 @@ window.addEventListener('load', () => {
         }, function () {});
     }
     // パネルが1台も登録されていなければ undefined（これまでの選び方を使う）
-    function free(tk) {
+    function free(tk, all) {
         // 案内しただけの席はパネルに数えない（数えると、1組案内した後ずっと「満席」になる）
         var keys = Object.keys(data).filter(function (k) { return data[k].panel || data[k].type; }).map(Number).sort(function (a, b) { return a - b; });
         if (!keys.length) return undefined;
         var m = /：(テーブル|カウンター)/.exec((tk && tk.ex) || '');
-        return keys.filter(function (n) { return !data[n].people && !(typeof tpFindTableOrderBarcodes === 'function' && tpFindTableOrderBarcodes(n).length) && (!m || !data[n].type || data[n].type === m[1]); })[0] || 0;
+        var list = keys.filter(function (n) { return !data[n].people && !(typeof tpFindTableOrderBarcodes === 'function' && tpFindTableOrderBarcodes(n).length) && (!m || !data[n].type || data[n].type === m[1]); });
+        return all ? list : list[0] || 0;
     }
     function needsType() {
         try {
