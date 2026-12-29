@@ -3159,7 +3159,7 @@ function injectCustomerBarcodePdfRowButtons() {
     Array.from(tbody.querySelectorAll('tr')).forEach(tr => {
         if (tr.querySelector('.cust-barcode-pdf-cell')) return;
         if (tr.children.length === 0) return;
-        const cellTexts = Array.from(tr.children).map(td => (td.textContent || '').trim());
+        const cellTexts = Array.from(tr.children).map(td => (td.dataset.piOriginal || td.textContent || '').trim());
         const matchedCust = customerList.find(c => c.barcode && cellTexts.includes(c.barcode));
         if (!matchedCust) return;
         const td = document.createElement('td');
@@ -12373,7 +12373,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.135';
+const APP_VERSION = 'v3.0.136';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -28001,12 +28001,28 @@ window.addEventListener('load', () => {
         }, function () {});
     }
     // パネルが1台も登録されていなければ undefined（これまでの選び方を使う）
+    function serverTime() {
+        try { if (window.PosSync && window.PosSync.serverNow) return window.PosSync.serverNow(); } catch (e) {}
+        return Date.now();
+    }
+    // タッチパネルが60秒以内に「この席にいる」と送ってきていれば接続中
+    function isLive(e) { return !!(e && e.beat && serverTime() - e.beat < 60000); }
+    // タッチパネル側：15秒ごとに自分の席を知らせる。どの端末も表示を更新する
+    setInterval(function () {
+        connect();
+        var st = state();
+        if (!window.haruBill && st && st.mode === 'customer' && $('touch-panel-overlay')) {
+            var n = Number(st.table) || Number(localStorage.getItem('pos_sync_panel_table')) || 0;
+            if (n) set(n, { panel: true, beat: serverTime() });
+        }
+        grid();
+    }, 15000);
     function free(tk, all) {
         // 案内しただけの席はパネルに数えない（数えると、1組案内した後ずっと「満席」になる）
         var keys = Object.keys(data).filter(function (k) { return data[k].panel || data[k].type; }).map(Number).sort(function (a, b) { return a - b; });
         if (!keys.length) return undefined;
         var m = /：(テーブル|カウンター)/.exec((tk && tk.ex) || '');
-        var list = keys.filter(function (n) { return !data[n].people && !(typeof tpFindTableOrderBarcodes === 'function' && tpFindTableOrderBarcodes(n).length) && (!m || !data[n].type || data[n].type === m[1]); });
+        var list = keys.filter(function (n) { return isLive(data[n]) && !data[n].people && !(typeof tpFindTableOrderBarcodes === 'function' && tpFindTableOrderBarcodes(n).length) && (!m || !data[n].type || data[n].type === m[1]); });
         return all ? list : list[0] || 0;
     }
     function needsType() {
@@ -28062,7 +28078,7 @@ window.addEventListener('load', () => {
             var e = data[c.dataset.table]; if (!e) return;
             var tag = c.querySelector('.tp-table-cell-tag');
             if (!tag) { tag = document.createElement('span'); tag.className = 'tp-table-cell-tag'; c.appendChild(tag); }
-            var text = e.people ? e.people + '名使用中' : (e.panel || e.type ? '空席' : '');
+            var text = e.people ? e.people + '名使用中' : (isLive(e) ? '空席' : '');
             if (!text) { if (tag && /空席|名使用中/.test(tag.textContent)) tag.remove(); else if (tag && !tag.textContent) tag.remove(); return; }
             if (tag.textContent !== text) tag.textContent = text;
         });
@@ -29023,4 +29039,52 @@ html.pos-night-mode body #hu-dine button[aria-pressed="true"] { background:#1b5e
       document.body.appendChild(o);
     } else if (!count && o) o.remove();
   };
+})();
+
+/* ===================== 会員一覧の名前・年齢・保有ポイントも●で隠す ===================== */
+(function () {
+  function maskName(s) {
+    var label = (s.match(/^\s*(フリガナ|生年月日)\s*[:：]/) || [''])[0];
+    return label + s.slice(label.length).split(/([(（]\s*\d+\s*歳[^)）]*[)）])/).map(function (p, i) {
+      return i % 2 ? p.replace(/\d/g, '●') : p.replace(/[^\s\-]/g, '●');
+    }).join('');
+  }
+  function maskPoint(s) { return s.replace(/\d[\d,]*/g, function (n) { return n.replace(/\d/g, '●'); }); }
+  function maskAll(s) { return s.replace(/[^\s\-()（）未採番]/g, '●'); }
+  function apply(cell, mask, hidden) {
+    if (!cell) return;
+    // PDFボタンは隠す前の文字で会員を探す
+    if (!hidden) delete cell.dataset.piOriginal;
+    else if (cell.textContent.indexOf('●') < 0) cell.dataset.piOriginal = cell.textContent;
+    var walker = document.createTreeWalker(cell, 4), t;
+    while ((t = walker.nextNode())) {
+      var mine = t.piMasked !== undefined && t.nodeValue === t.piMasked;
+      if (hidden && !mine) {
+        var v = mask(t.nodeValue);
+        if (v !== t.nodeValue) { t.piOriginal = t.nodeValue; t.piMasked = v; t.nodeValue = v; }
+      } else if (!hidden && mine) {
+        t.nodeValue = t.piOriginal; t.piMasked = undefined;
+      }
+    }
+  }
+  function setup() {
+    var body = document.getElementById('customer-tbody');
+    if (!body) { setTimeout(setup, 300); return; }
+    function update() {
+      var heads = Array.from(body.closest('table').querySelectorAll('thead th')).map(function (h) { return h.textContent; });
+      var name = heads.findIndex(function (h) { return h.indexOf('お名前') >= 0; });
+      var point = heads.findIndex(function (h) { return h.indexOf('保有ポイント') >= 0; });
+      var ids = ['会員番号', 'バーコード'].map(function (w) { return heads.findIndex(function (h) { return h.trim() === w; }); });
+      Array.from(body.rows).forEach(function (tr) {
+        // 「個人情報を表示」と書かれたボタンがある行は、隠している状態
+        var hidden = Array.from(tr.querySelectorAll('button')).some(function (b) { return b.textContent.indexOf('個人情報を表示') >= 0; });
+        apply(tr.cells[name], maskName, hidden);
+        apply(tr.cells[point], maskPoint, hidden);
+        ids.forEach(function (i) { apply(tr.cells[i], maskAll, hidden); });
+      });
+    }
+    new MutationObserver(update).observe(body, { childList: true, subtree: true, characterData: true });
+    update();
+  }
+  setup();
 })();

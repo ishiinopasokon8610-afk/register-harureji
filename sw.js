@@ -11,7 +11,7 @@
 // v136: 同じ場所のファイルは、ネットがある時は必ず最新を取る
 // v111: JSファイルを js/ フォルダへ整理
 // ==========================================
-const CACHE_VERSION = 'v187';
+const CACHE_VERSION = 'v189';
 const CACHE_NAME = `register-cache-${CACHE_VERSION}`;
 
 // 最初に必ず保存しておくページ・ファイル
@@ -179,11 +179,13 @@ self.addEventListener('fetch', (e) => {
       try {
         const res = await Promise.race([
           fetch(req, { cache: 'no-cache' }),
-          new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 4000))
+          // JSは遅くても待つ（古い版で起動すると更新の案内が出るため）。オフラインならすぐ保存済みを使う
+          new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), req.destination === 'script' ? 20000 : 4000))
         ]);
         if (res && res.ok) {
           const clone = res.clone();
-          e.waitUntil(cache.put(req, clone).catch(() => {}));
+          // 同じファイルの古い版（?v= 違い）を消してから保存する
+          e.waitUntil(cache.delete(req, { ignoreSearch: true }).then(() => cache.put(req, clone)).catch(() => {}));
         }
         return res;
       } catch (err) {
