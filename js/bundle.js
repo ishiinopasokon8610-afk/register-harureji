@@ -44,7 +44,7 @@ window.haruBundle = (function () {
 window.haruIsDeviceLocalKey = function (key) {
   if (key === 'pos_ui_language' || key === 'pos_seat_guide_lock') return true; // 開いている画面は端末ごと
   if (!/touch|kiosk|^pos_tp_/i.test(key)) return false;
-  return !/^pos_touch_panel_(bg_url|reco_jans|promo_text|genre_bg|genre_grid_settings|hidden_jans|kiosk_pin|img_|desc_|variations_)/.test(key);
+  return !/^pos_touch_panel_(bg_url|reco_jans|promo_text|genre_bg|genre_order|genre_grid_settings|hidden_jans|kiosk_pin|img_|desc_|variations_)/.test(key);
 };
 // 日報は上書きせず、全端末・全担当者の分を合わせる
 window.haruMergeDailyReports = function (a, b) {
@@ -4239,7 +4239,7 @@ haruBundle.add("language-system.js", function () {
 })();
 /* 決まった訳を使う言葉（Google翻訳が「シール」を動物のアザラシにするのを防ぐ） */
 (function fixedTranslations() {
-    var WORDS = { 'シール': { en: 'Stickers', 'zh-CN': '贴纸', ko: '스티커' } };
+    var WORDS = { 'シール': { en: 'Stickers', 'zh-CN': '贴纸', 'zh-TW': '貼紙', ko: '스티커' } };
     var SKIP = 'script,style,textarea,.notranslate,#tp-tr-primer';
     function saved() {
         try { return localStorage.getItem('pos_ui_language') || 'ja'; } catch (e) { return 'ja'; }
@@ -4288,7 +4288,7 @@ function ensureGoogleTranslateLoaded() {
             new google.translate.TranslateElement(
                 {
                     pageLanguage: 'ja',
-                    includedLanguages: 'ja,en,zh-CN,ko',
+                    includedLanguages: 'ja,en,zh-CN,zh-TW,ko',
                     autoDisplay: false
                 },
                 'google_translate_element'
@@ -4307,6 +4307,16 @@ function openLanguageMenu() {
     if (typeof playSound === 'function') playSound('click');
     ensureGoogleTranslateLoaded();
     const modal = document.getElementById('language-menu-modal');
+    const cn = modal && modal.querySelector('[onclick*="zh-CN"]');
+    if (cn && !modal.querySelector('[onclick*="zh-TW"]')) {
+        const tw = cn.cloneNode(true);
+        tw.removeAttribute('id');
+        tw.setAttribute('onclick', cn.getAttribute('onclick').replace('zh-CN', 'zh-TW'));
+        tw.textContent = '繁體中文';
+        tw.classList.add('notranslate');
+        tw.setAttribute('translate', 'no');
+        cn.after(tw);
+    }
     if (modal) {
         if (modal.parentNode !== document.body) document.body.appendChild(modal);
         // 券売機・セルフレジ・席案内など、どの画面の上でも手前に出す
@@ -11864,11 +11874,12 @@ haruBundle.add("touch-panel-fullscreen-guard-system.js", function () {
       ja: ['画面をタップしてください', '全画面に戻ります'],
       en: ['Please tap the screen', 'Returns to full screen'],
       zh: ['请点击屏幕', '将返回全屏'],
-      ko: ['화면을 터치해 주세요', '전체 화면으로 돌아갑니다']
+      ko: ['화면을 터치해 주세요', '전체 화면으로 돌아갑니다'],
+      'zh-TW': ['請點擊螢幕', '將返回全螢幕']
     };
     var saved = null;
     try { saved = localStorage.getItem('pos_ui_language'); } catch (e) {} // 選んだ言語を先に見る
-    var t = texts[String(saved || document.documentElement.lang || 'ja').slice(0, 2)] || texts.ja;
+    var t = texts[saved] || texts[String(saved || document.documentElement.lang || 'ja').slice(0, 2)] || texts.ja;
     c.className = 'notranslate';
     c.setAttribute('translate', 'no');
     c.innerHTML = '<div style="font-size:56px">⛶</div><div style="font-size:28px">' + t[0] + '</div><div style="font-size:15px;font-weight:700;color:#c9d6ee">' + t[1] + '</div>';
@@ -12362,7 +12373,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.133';
+const APP_VERSION = 'v3.0.134';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -13121,6 +13132,7 @@ haruBundle.add("customer-age-verification-multilang-system.js", function () {
         '<span class="age-title-multilang">' +
         '<span class="age-lang-line" lang="en">Age Verification Required</span>' +
         '<span class="age-lang-line" lang="zh-Hans">需要进行年龄确认</span>' +
+        '<span class="age-lang-line" lang="zh-Hant">需要確認年齡</span>' +
         '<span class="age-lang-line" lang="ko">연령 확인이 필요합니다</span>' +
         "</span>";
     }
@@ -13132,6 +13144,7 @@ haruBundle.add("customer-age-verification-multilang-system.js", function () {
         '<span class="age-desc-multilang">' +
         '<span class="age-lang-line" lang="en">This item requires age verification. We may ask you to show ID. Do you meet the required age?</span>' +
         '<span class="age-lang-line" lang="zh-Hans">此商品需要进行年龄确认，可能需要您出示身份证件。您是否达到所需年龄？</span>' +
+        '<span class="age-lang-line" lang="zh-Hant">此商品需要確認年齡，可能需要您出示身分證件。您是否已達規定年齡？</span>' +
         '<span class="age-lang-line" lang="ko">이 상품은 연령 확인이 필요합니다. 신분증 제시를 요청드릴 수 있습니다. 요구되는 연령을 충족하십니까?</span>' +
         "</span>";
     }
@@ -13195,6 +13208,7 @@ haruBundle.add("customer-fraud-warning-multilang-staff-notice-system.js", functi
         '<span class="fraud-title-multilang">' +
           '<span class="fraud-lang-line" lang="en">Beware of Scams</span>' +
           '<span class="fraud-lang-line" lang="zh-Hans">请注意诈骗</span>' +
+          '<span class="fraud-lang-line" lang="zh-Hant">請注意詐騙</span>' +
           '<span class="fraud-lang-line" lang="ko">사기에 주의하세요</span>' +
           "</span>"
       );
@@ -13205,6 +13219,7 @@ haruBundle.add("customer-fraud-warning-multilang-staff-notice-system.js", functi
         '<span class="fraud-desc-multilang">' +
           '<span class="fraud-lang-line" lang="en">If you are told to use an ATM or pay at a convenience store for reasons such as refunds, prize money, or unfamiliar charges, it may be a scam. If you feel at all uneasy, please talk to a store staff member or the police.</span>' +
           '<span class="fraud-lang-line" lang="zh-Hans">如果对方以退款、中奖奖金或不明账单为由，要求您操作ATM或在便利店付款，可能是诈骗。如有任何不安，请咨询店员或警察。</span>' +
+          '<span class="fraud-lang-line" lang="zh-Hant">如果對方以退款、中獎獎金或不明帳單為由，要求您操作ATM或在便利商店付款，可能是詐騙。如有任何不安，請向店員或警察諮詢。</span>' +
           '<span class="fraud-lang-line" lang="ko">환급금이나 당첨금 수령, 기억에 없는 청구 등을 이유로 ATM 조작이나 편의점 결제를 요구받는다면 사기일 수 있습니다. 조금이라도 불안하시면 매장 직원 또는 경찰에 상담해 주세요.</span>' +
           "</span>"
       );
@@ -21341,6 +21356,57 @@ function openTpGenreGridSettingModal() {
     }
     renderTpGenreGridSettingModal();
 }
+/* ジャンルの並び順（▲▼で入れ替え、全端末で共有） */
+(function () {
+    var KEY = 'pos_touch_panel_genre_order';
+    function load() { try { var a = JSON.parse(localStorage.getItem(KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+    function sort(list, keyOf) {
+        var order = load();
+        var rank = function (x) { var i = order.indexOf(keyOf(x)); return i < 0 ? order.length : i; }; // 新しいジャンルは後ろ
+        return list.slice().sort(function (a, b) { return rank(a) - rank(b); });
+    }
+    function wrap(name, keyOf) {
+        var original = window[name];
+        if (typeof original !== 'function') { setTimeout(function () { wrap(name, keyOf); }, 300); return; }
+        window[name] = function () {
+            var list = original.apply(this, arguments);
+            if (!Array.isArray(list)) return list;
+            var all = list.filter(function (x) { return keyOf(x) === 'all'; });
+            return all.concat(sort(list.filter(function (x) { return keyOf(x) !== 'all'; }), keyOf));
+        };
+    }
+    wrap('buildTouchPanelCategoryList', function (c) { return c.key; });
+    wrap('getAllGenres', function (g) { return g; });
+    function redraw() {
+        renderTpGenreGridSettingModal();
+        try { if (document.querySelector('#touch-panel-overlay .tp-rail-item') && typeof renderTouchPanelMenuScreen === 'function') { renderTouchPanelMenuScreen(); } } catch (e) { console.warn(e); }
+        try { if (typeof renderGenreFilterButtons === 'function') renderGenreFilterButtons(); } catch (e) {}
+    }
+    window.haruMoveGenre = function (key, step) {
+        var products = typeof getProductListForTouchPanel === 'function' ? getProductListForTouchPanel() : [];
+        var keys = buildTouchPanelCategoryList(products).map(function (c) { return c.key; }).filter(function (k) { return k !== 'all'; });
+        var i = keys.indexOf(key), j = i + step;
+        if (i < 0 || j < 0 || j >= keys.length) return;
+        keys[i] = keys[j]; keys[j] = key;
+        load().forEach(function (k) { if (keys.indexOf(k) < 0) keys.push(k); });
+        localStorage.setItem(KEY, JSON.stringify(keys));
+        if (typeof tpPlaySound === 'function') tpPlaySound('click');
+        redraw(); // 画面を描き直すと設定画面が消える場合があるので開き直す
+        if (!document.getElementById('tp-genre-grid-setting-root')) openTpGenreGridSettingModal();
+        try { if (typeof channel !== 'undefined' && channel) channel.publish('touch-panel-menu-setting-event', { action: 'set-genre-order', order: keys }); } catch (e) {}
+    };
+    (function listen() {
+        if (typeof channel === 'undefined' || !channel) { setTimeout(listen, 500); return; }
+        channel.subscribe('touch-panel-menu-setting-event', function (message) {
+            var d = message.data || {};
+            if (d.action !== 'set-genre-order' || !Array.isArray(d.order)) return;
+            localStorage.setItem(KEY, JSON.stringify(d.order));
+            var open = !!document.getElementById('tp-genre-grid-setting-root');
+            redraw();
+            if (open && !document.getElementById('tp-genre-grid-setting-root')) openTpGenreGridSettingModal();
+        });
+    })();
+})();
 function closeTpGenreGridSettingModal() {
     const root = document.getElementById('tp-genre-grid-setting-root');
     if (root) root.remove();
@@ -21357,6 +21423,8 @@ function renderTpGenreGridSettingModal() {
         return `
             <div class="tp-genre-grid-setting-row" style="display:flex; align-items:center; gap:6px; padding:8px 0; border-bottom:1px solid #eee;">
                 <div style="flex:1; min-width:0; font-size:13px; font-weight:bold; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${c.icon} ${tpEsc(c.label)}</div>
+                <button class="tp-btn" style="padding:6px 9px;" aria-label="上へ" onclick="haruMoveGenre('${tpAttr(c.key)}', -1)">▲</button>
+                <button class="tp-btn" style="padding:6px 9px;" aria-label="下へ" onclick="haruMoveGenre('${tpAttr(c.key)}', 1)">▼</button>
                 <input type="number" min="1" max="12" inputmode="numeric" placeholder="列" value="${cur ? cur.cols : ''}"
                     id="tp-ggs-cols-${i}"
                     style="width:48px; box-sizing:border-box; padding:6px; border:1px solid #ccc; border-radius:6px; font-size:13px; text-align:center;">
@@ -21373,7 +21441,7 @@ function renderTpGenreGridSettingModal() {
         <div class="tp-modal-backdrop" onclick="closeTpGenreGridSettingModal()"></div>
         <div class="tp-pin-modal tp-pop" style="width:min(480px, 92vw); max-height:82vh; overflow-y:auto; text-align:left;">
             <button class="tp-modal-close" aria-label="閉じる" onclick="closeTpGenreGridSettingModal()">×</button>
-            <div class="tp-pin-title">🔢 ジャンルごとの表示件数</div>
+            <div class="tp-pin-title">🔢 ジャンルの並び順・表示件数</div>
             <div class="tp-pin-sub" style="margin-bottom:12px;">
                 列数×行数を設定すると、そのジャンルは1ページその件数ずつ「‹ 前へ／次へ ›」または横スワイプでめくれるページ送り表示になります。空欄のジャンルは既定値（3列×2行）で自動的にページ送りになります。
             </div>
@@ -21895,6 +21963,7 @@ function tpShowForceCheckoutMenu(num) {
             if (typeof tpOriginalConfirmResetTouchPanelTable === 'function') tpOriginalConfirmResetTouchPanelTable(num);
         });
     });
+    if (tpFindTableOrderBarcodes(num).length) addBtn('🗑 注文を取り消す（店長認証）', '#e65100', () => tpRequestManagerThen(() => window.haruCancelOrders(num)));
     addBtn('キャンセル', '#757575', () => {});
     wrap.appendChild(box);
     wrap.addEventListener('click', (ev) => { if (ev.target === wrap) wrap.remove(); });
@@ -26601,53 +26670,53 @@ haruBundle.add("ui-fit-receipt-brightness-system.js", function () {
 (function receiptLanguage() {
     'use strict';
     const KEY = 'pos_receipt_language';
-    const LANGS = [['ja', '日本語'], ['en', 'English'], ['zh-CN', '中文'], ['ko', '한국어']];
+    const LANGS = [['ja', '日本語'], ['en', 'English'], ['zh-CN', '简体中文'], ['ko', '한국어'], ['zh-TW', '繁體中文']];
     // [日本語, 英語, 中国語, 韓国語]　長いものを先に置くこと
     const WORDS = [
-        ['返品は7日以内にお願いします。', 'Returns are accepted within 7 days.', '退货请在7天内办理。', '반품은 7일 이내에 부탁드립니다.'],
-        ['ありがとうございました！', 'Thank you very much!', '谢谢惠顾！', '감사합니다!'],
-        ['(※は軽減税率8%対象 / 免は免税対象)', '(※: reduced tax rate 8% / 免: tax-exempt)', '(※：8%减税商品 / 免：免税商品)', '(※: 경감세율 8% / 免: 면세)'],
-        ['【 お会計レシート 】', '[ RECEIPT ]', '【 收银小票 】', '【 영수증 】'],
-        ['【 領 収 書 】', '[ OFFICIAL RECEIPT ]', '【 收 据 】', '【 영 수 증 】'],
-        ['【 再 発 行 】', '[ REISSUED ]', '【 补 发 】', '【 재 발 행 】'],
-        ['再発行日時:', 'Reissued:', '补发时间:', '재발행 일시:'],
-        ['現在のポイント残高:', 'Current points:', '当前积分:', '현재 포인트:'],
-        ['累計ポイント残高:', 'Total points:', '累计积分:', '누적 포인트:'],
-        ['今回獲得ポイント:', 'Points earned:', '本次积分:', '적립 포인트:'],
-        ['ポイント利用:', 'Points used:', '使用积分:', '포인트 사용:'],
-        ['会員ランク:', 'Member rank:', '会员等级:', '회원 등급:'],
-        ['会員番号:', 'Member No.:', '会员号:', '회원 번호:'],
-        ['クレジットカード', 'Credit card', '信用卡', '신용카드'],
-        ['QRコード決済', 'QR code payment', '扫码支付', 'QR 결제'],
-        ['電子マネー', 'E-money', '电子货币', '전자머니'],
-        ['スキャン点数:', 'Items:', '商品件数:', '상품 수:'],
-        ['よびだしばんごう', 'ORDER NUMBER', '取餐号码', '호출 번호'],
-        ['取引番号:', 'Transaction No.:', '交易号:', '거래 번호:'],
-        ['小計(税抜8%)', 'Subtotal excl. tax (8%)', '小计(不含税8%)', '소계(세전 8%)'],
-        ['小計(税抜10%)', 'Subtotal excl. tax (10%)', '小计(不含税10%)', '소계(세전 10%)'],
-        ['消費税等(8%)', 'Consumption tax (8%)', '消费税(8%)', '소비세(8%)'],
-        ['消費税等(10%)', 'Consumption tax (10%)', '消费税(10%)', '소비세(10%)'],
-        ['(内消費税等', '(incl. tax', '(含消费税', '(소비세 포함'],
-        ['8%対象', '8% taxable', '8%对象', '8% 대상'],
-        ['10%対象', '10% taxable', '10%对象', '10% 대상'],
-        ['免税対象', 'Tax-exempt', '免税商品', '면세 대상'],
-        ['但し: お品代として', 'For: goods purchased', '事由: 商品货款', '내용: 상품 대금'],
-        ['発行日:', 'Issued:', '开具日期:', '발행일:'],
-        ['発行元:', 'Issued by:', '开具方:', '발행처:'],
-        ['内訳:', 'Details:', '明细:', '내역:'],
-        ['金額:', 'Amount:', '金额:', '금액:'],
-        ['日時:', 'Date:', '时间:', '일시:'],
-        ['担当:', 'Staff:', '收银员:', '담당:'],
-        ['支払:', 'Payment:', '支付方式:', '결제:'],
-        ['会員:', 'Member:', '会员:', '회원:'],
-        ['合 計:', 'TOTAL:', '合计:', '합계:'],
-        ['お預かり:', 'Received:', '实收:', '받은 금액:'],
-        ['お釣り:', 'Change:', '找零:', '거스름돈:']
+        ['返品は7日以内にお願いします。', 'Returns are accepted within 7 days.', '退货请在7天内办理。', '반품은 7일 이내에 부탁드립니다.', '退貨請在7天內辦理。'],
+        ['ありがとうございました！', 'Thank you very much!', '谢谢惠顾！', '감사합니다!', '謝謝惠顧！'],
+        ['(※は軽減税率8%対象 / 免は免税対象)', '(※: reduced tax rate 8% / 免: tax-exempt)', '(※：8%减税商品 / 免：免税商品)', '(※: 경감세율 8% / 免: 면세)', '(※：8%減稅商品 / 免：免稅商品)'],
+        ['【 お会計レシート 】', '[ RECEIPT ]', '【 收银小票 】', '【 영수증 】', '【 收銀明細 】'],
+        ['【 領 収 書 】', '[ OFFICIAL RECEIPT ]', '【 收 据 】', '【 영 수 증 】', '【 收 據 】'],
+        ['【 再 発 行 】', '[ REISSUED ]', '【 补 发 】', '【 재 발 행 】', '【 補 發 】'],
+        ['再発行日時:', 'Reissued:', '补发时间:', '재발행 일시:', '補發時間:'],
+        ['現在のポイント残高:', 'Current points:', '当前积分:', '현재 포인트:', '目前點數:'],
+        ['累計ポイント残高:', 'Total points:', '累计积分:', '누적 포인트:', '累計點數:'],
+        ['今回獲得ポイント:', 'Points earned:', '本次积分:', '적립 포인트:', '本次點數:'],
+        ['ポイント利用:', 'Points used:', '使用积分:', '포인트 사용:', '使用點數:'],
+        ['会員ランク:', 'Member rank:', '会员等级:', '회원 등급:', '會員等級:'],
+        ['会員番号:', 'Member No.:', '会员号:', '회원 번호:', '會員編號:'],
+        ['クレジットカード', 'Credit card', '信用卡', '신용카드', '信用卡'],
+        ['QRコード決済', 'QR code payment', '扫码支付', 'QR 결제', '掃碼支付'],
+        ['電子マネー', 'E-money', '电子货币', '전자머니', '電子貨幣'],
+        ['スキャン点数:', 'Items:', '商品件数:', '상품 수:', '商品件數:'],
+        ['よびだしばんごう', 'ORDER NUMBER', '取餐号码', '호출 번호', '取餐號碼'],
+        ['取引番号:', 'Transaction No.:', '交易号:', '거래 번호:', '交易編號:'],
+        ['小計(税抜8%)', 'Subtotal excl. tax (8%)', '小计(不含税8%)', '소계(세전 8%)', '小計(未稅8%)'],
+        ['小計(税抜10%)', 'Subtotal excl. tax (10%)', '小计(不含税10%)', '소계(세전 10%)', '小計(未稅10%)'],
+        ['消費税等(8%)', 'Consumption tax (8%)', '消费税(8%)', '소비세(8%)', '消費稅(8%)'],
+        ['消費税等(10%)', 'Consumption tax (10%)', '消费税(10%)', '소비세(10%)', '消費稅(10%)'],
+        ['(内消費税等', '(incl. tax', '(含消费税', '(소비세 포함', '(含消費稅'],
+        ['8%対象', '8% taxable', '8%对象', '8% 대상', '8%對象'],
+        ['10%対象', '10% taxable', '10%对象', '10% 대상', '10%對象'],
+        ['免税対象', 'Tax-exempt', '免税商品', '면세 대상', '免稅商品'],
+        ['但し: お品代として', 'For: goods purchased', '事由: 商品货款', '내용: 상품 대금', '事由: 商品貨款'],
+        ['発行日:', 'Issued:', '开具日期:', '발행일:', '開立日期:'],
+        ['発行元:', 'Issued by:', '开具方:', '발행처:', '開立單位:'],
+        ['内訳:', 'Details:', '明细:', '내역:', '明細:'],
+        ['金額:', 'Amount:', '金额:', '금액:', '金額:'],
+        ['日時:', 'Date:', '时间:', '일시:', '時間:'],
+        ['担当:', 'Staff:', '收银员:', '담당:', '收銀員:'],
+        ['支払:', 'Payment:', '支付方式:', '결제:', '付款方式:'],
+        ['会員:', 'Member:', '会员:', '회원:', '會員:'],
+        ['合 計:', 'TOTAL:', '合计:', '합계:', '合計:'],
+        ['お預かり:', 'Received:', '实收:', '받은 금액:', '實收:'],
+        ['お釣り:', 'Change:', '找零:', '거스름돈:', '找零:']
     ];
     // その文字だけで1かたまりの時にだけ置きかえるもの（商品名の中の文字は変えない）
     const EXACT = {
-        '現金': ['Cash', '现金', '현금'],
-        'ポイント': ['Points', '积分', '포인트']
+        '現金': ['Cash', '现金', '현금', '現金'],
+        'ポイント': ['Points', '积分', '포인트', '點數']
     };
 
     let lang = null;
@@ -26675,7 +26744,7 @@ haruBundle.add("ui-fit-receipt-brightness-system.js", function () {
                 out = out.split(w[0]).join(w[idx + 1]);
             }
         });
-        if (/^\s*\d+ 点\s*$/.test(out)) out = out.replace('点', ['pcs', '件', '개'][idx]);
+        if (/^\s*\d+ 点\s*$/.test(out)) out = out.replace('点', ['pcs', '件', '개', '件'][idx]);
         return out;
     }
 
@@ -27982,7 +28051,8 @@ window.addEventListener('load', () => {
             var e = data[c.dataset.table]; if (!e) return;
             var tag = c.querySelector('.tp-table-cell-tag');
             if (!tag) { tag = document.createElement('span'); tag.className = 'tp-table-cell-tag'; c.appendChild(tag); }
-            var text = e.people ? e.people + '名使用中' : '空席';
+            var text = e.people ? e.people + '名使用中' : (e.panel || e.type ? '空席' : '');
+            if (!text) { if (tag && /空席|名使用中/.test(tag.textContent)) tag.remove(); else if (tag && !tag.textContent) tag.remove(); return; }
             if (tag.textContent !== text) tag.textContent = text;
         });
         var h = document.querySelector('#touch-panel-overlay .tp-intro-heading');
@@ -28627,7 +28697,7 @@ html.pos-night-mode body #hu-dine button[aria-pressed="true"] { background:#1b5e
     var list = typeof tpFindTableOrderBarcodes === 'function' ? tpFindTableOrderBarcodes(n) : [];
     if (!list.length) return 'テーブル' + n + '：まだ注文はありません';
     var p = window.haruPanels ? window.haruPanels.people(n) : 0;
-    return 'テーブル' + n + 'の注文履歴' + (p ? '（' + p + '名）' : '') + '\n' + list.map(function (d, i) { return (i + 1) + '回目　' + d.name.split('注文：').pop(); }).join('\n');
+    return 'テーブル' + n + 'の注文履歴' + (p ? '（' + p + '名）' : '') + '\n' + list.map(function (d, i) { return (i + 1) + '回目　' + (window.haruOrderText ? window.haruOrderText(d) : d.name.split('注文：').pop()); }).join('\n');
   }
   function watch() {
     var input = document.getElementById('mk-table'), box = document.getElementById('mk-bill');
@@ -28790,6 +28860,96 @@ html.pos-night-mode body #hu-dine button[aria-pressed="true"] { background:#1b5e
   hook();
 })();
 
+/* ===================== 店員による注文の取り消し ===================== */
+(function () {
+    function esc(v) { var d = document.createElement('div'); d.textContent = String(v); return d.innerHTML; }
+    function nameOf(row) {
+        var p = typeof products !== 'undefined' ? products.find(function (x) { return String(x.jan) === String(row.jan); }) : null;
+        return (p ? p.name : '商品 ' + row.jan) + (row.variation ? '（' + row.variation + '）' : '');
+    }
+    window.haruOrderText = function (d) {
+        return (d.products || []).map(function (r) { return nameOf(r) + '×' + (r.qty || 1); }).join('、');
+    };
+    // この端末の「注文履歴」画面の分も減らす
+    function dropSent(n, row, qty) {
+        var st = typeof touchPanelState !== 'undefined' ? touchPanelState : null;
+        if (!st || Number(st.table) !== n) return;
+        var list = st.sentOrders || [];
+        for (var i = list.length - 1; i >= 0 && qty > 0; i--) {
+            var items = list[i].items || [];
+            for (var j = items.length - 1; j >= 0 && qty > 0; j--) {
+                if (String(items[j].jan) !== String(row.jan)) continue;
+                var take = Math.min(qty, items[j].qty);
+                items[j].qty -= take; qty -= take;
+                if (!items[j].qty) items.splice(j, 1);
+            }
+            list[i].total = items.reduce(function (s, x) { return s + x.price * x.qty; }, 0);
+            if (!items.length) list.splice(i, 1);
+        }
+    }
+    function cancel(n, barcode, index, all) {
+        var d = discountBarcodes.find(function (x) { return x && x.barcode === barcode; });
+        var row = d && d.products[index];
+        if (!row) return;
+        var qty = all ? (row.qty || 1) : 1;
+        row.qty = (row.qty || 1) - qty;
+        if (row.qty <= 0) d.products.splice(index, 1);
+        if (!d.products.length) { d.enabled = false; d.hideFromHome = true; } // 削除ではなく無効にして同期する
+        else if (d.name.indexOf('注文：') >= 0) d.name = d.name.split('注文：')[0] + '注文：' + window.haruOrderText(d);
+        d.updatedAt = Date.now();
+        dropSent(n, row, qty);
+        try { if (typeof saveDiscounts === 'function') saveDiscounts(); else localStorage.setItem('pos_discounts', JSON.stringify(discountBarcodes)); } catch (e) { console.warn(e); }
+        try { if (typeof broadcastDiscounts === 'function') broadcastDiscounts(); } catch (e) { console.warn(e); }
+    }
+    window.haruCancelOrders = function (n) {
+        var old = document.getElementById('haru-cancel'); if (old) old.remove();
+        var wrap = document.createElement('div'); wrap.id = 'haru-cancel';
+        wrap.style.cssText = 'position:fixed;inset:0;z-index:2147483600;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;padding:12px';
+        var box = document.createElement('div');
+        box.style.cssText = 'background:#fff;color:#222;border-radius:14px;padding:18px;width:min(520px,100%);max-height:90%;overflow:auto';
+        wrap.appendChild(box); document.body.appendChild(wrap);
+        var BTN = 'border:0;border-radius:8px;color:#fff;font-weight:800;font-size:16px;padding:10px 14px;margin-left:6px;';
+        function draw() {
+            var orders = tpFindTableOrderBarcodes(n);
+            box.innerHTML = '<div style="font-size:22px;font-weight:900">テーブル' + n + ' 注文の取り消し</div>' +
+                (orders.length ? orders.map(function (d, i) {
+                    return '<div style="margin-top:12px;font-weight:800">' + (i + 1) + '回目</div>' + d.products.map(function (r, j) {
+                        var a = 'data-b="' + esc(d.barcode) + '" data-i="' + j + '"';
+                        return '<div style="display:flex;align-items:center;padding:6px 0;border-bottom:1px solid #ddd"><span style="flex:1">' + esc(nameOf(r)) + ' ×' + (r.qty || 1) + '</span>' +
+                            '<button type="button" ' + a + ' style="' + BTN + 'background:#e65100">1つ取消</button>' +
+                            '<button type="button" ' + a + ' data-all="1" style="' + BTN + 'background:#c62828">全部取消</button></div>';
+                    }).join('');
+                }).join('') : '<p>取り消せる注文はありません</p>') +
+                '<button type="button" data-close="1" style="' + BTN + 'background:#757575;width:100%;margin:14px 0 0">閉じる</button>';
+        }
+        box.onclick = function (ev) {
+            var b = ev.target.closest('button'); if (!b) return;
+            if (b.dataset.close) return wrap.remove();
+            if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'もう一度押す'; return; }
+            cancel(n, b.dataset.b, Number(b.dataset.i), !!b.dataset.all);
+            draw();
+        };
+        draw();
+    };
+    // タッチパネル上部の店員用ボタン
+    setInterval(function () {
+        var st = typeof touchPanelState !== 'undefined' ? touchPanelState : null;
+        var bar = document.querySelector('#touch-panel-overlay .tp-topbar-actions');
+        var btn = document.getElementById('haru-cancel-open');
+        var show = bar && st && st.table && tpFindTableOrderBarcodes(Number(st.table)).length;
+        if (!show) { if (btn) btn.remove(); return; }
+        if (btn) return;
+        btn = document.createElement('button'); btn.type = 'button'; btn.id = 'haru-cancel-open';
+        btn.textContent = '🗑 注文取消（店員）';
+        btn.style.cssText = 'background:#e65100;color:#fff;border:0;border-radius:8px;padding:8px 12px;font-weight:800';
+        btn.onclick = function () {
+            var n = Number(touchPanelState.table);
+            tpRequestManagerThen(function () { window.haruCancelOrders(n); });
+        };
+        bar.appendChild(btn);
+    }, 700);
+})();
+
 /* ===================== タッチパネル右上の「お会計済み」 ===================== */
 (function () {
   var KEY = 'pos_sync_panel_table'; // この端末の席番号（他の端末には配らない）
@@ -28802,8 +28962,9 @@ html.pos-night-mode body #hu-dine button[aria-pressed="true"] { background:#1b5e
     if (open && st && st.mode === 'customer' && st.table) localStorage.setItem(KEY, String(st.table));
     var n = Number(localStorage.getItem(KEY)) || 0, e = panel(n);
     var badge = document.getElementById('tp-paid-badge');
-    if (!open || !n || !e.paid || e.people) { if (badge) badge.remove(); return; }
-    if (badge) return;
+    if (!open || !st || st.mode !== 'customer' || Number(st.table) !== n || !e.paid || e.people) { if (badge) badge.remove(); return; }
+    if (badge && badge.textContent.indexOf('テーブル' + n + ' ') >= 0) return;
+        if (badge) badge.remove();
     badge = document.createElement('button');
     badge.id = 'tp-paid-badge'; badge.type = 'button';
     badge.textContent = '✅ テーブル' + n + ' お会計済み';
