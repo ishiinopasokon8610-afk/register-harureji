@@ -12373,7 +12373,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.139';
+const APP_VERSION = 'v3.0.140';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -27330,7 +27330,7 @@ haruBundle.add("touch-quiet-scroll-price-system.js", function () {
     'use strict';
     // 上ほど緊急度が高い。見出しに含まれる言葉で判定する
     var ORDER = [
-        'セルフレジの様子', 'お席案内', '呼び出し番号', '通知の履歴',
+        'セルフレジの様子', 'ホーム画面に追加', 'お席案内', '呼び出し番号', '通知の履歴',
         'データのバックアップ', '手動バックアップ', 'Firebase', 'よくある質問', '客用画面のお知らせ',
         '券売機', '商品連動クーポン', 'ポイント倍率', '会員ランク', '商品の分類', '税抜き', '税率',
         'お会計完了時', 'レシート（ロゴ下）', 'ロゴの登録', '背景の登録', '使い方説明書', '周辺機器', '利用規約',
@@ -29301,4 +29301,62 @@ window.haruTopLayer = function (el) {
       document.body.appendChild(o);
     } else if (!count && o) o.remove();
   };
+})();
+
+/* ===================== データ管理画面の「ホーム画面に追加」ボタン ===================== */
+(function () {
+  var deferred = null;
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); deferred = e; });
+
+  function say(el, text) { el.textContent = text; el.style.display = 'block'; }
+
+  function howTo() {
+    var ua = navigator.userAgent;
+    if (location.protocol === 'file:') return 'ファイルを直接開いているときは追加できません。公開ページ（https）で開いてください。';
+    if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1))
+      return 'Safariの共有ボタン（□に↑）を押して、「ホーム画面に追加」を選んでください。';
+    if (/Android/.test(ua)) return 'ブラウザの右上のメニュー（︙）から「ホーム画面に追加」または「アプリをインストール」を選んでください。';
+    return 'アドレスバーの右にあるインストールのアイコン、またはブラウザのメニューから「インストール」を選んでください。すでに追加済みの場合は表示されません。';
+  }
+
+  function install() {
+    var screen = document.getElementById('migration-screen');
+    if (!screen || document.getElementById('haru-a2hs-block')) return;
+    var block = document.createElement('div');
+    block.id = 'haru-a2hs-block';
+    block.className = 'migration-block';
+    block.innerHTML = '<h3 class="migration-title">📲 ホーム画面に追加</h3>' +
+      '<p class="migration-desc">haruレジをこの端末のホーム画面に追加して、アプリのように開けるようにします。</p>' +
+      '<button type="button" class="btn-migration">ホーム画面に追加する</button>' +
+      '<p class="migration-desc" style="display:none"></p>';
+    var btn = block.querySelector('button');
+    var msg = block.querySelectorAll('p')[1];
+    btn.addEventListener('click', function () {
+      if (deferred) {
+        var ev = deferred;
+        deferred = null; // 確認画面は1回しか出せないため
+        ev.prompt();
+        ev.userChoice.then(function (r) {
+          say(msg, r.outcome === 'accepted' ? '追加しました。' : 'キャンセルしました。');
+        });
+        return;
+      }
+      var opened = ['standalone', 'fullscreen'].some(function (m) {
+        return window.matchMedia('(display-mode: ' + m + ')').matches;
+      }) && !document.fullscreenElement;
+      say(msg, opened || navigator.standalone ? 'すでにホーム画面から開いています。' : howTo());
+    });
+    screen.appendChild(block);
+
+    // iPhone・iPadのホーム画面用アイコン
+    if (!document.querySelector('link[rel="apple-touch-icon"]')) {
+      var link = document.createElement('link');
+      link.rel = 'apple-touch-icon';
+      link.href = 'https://raw.githubusercontent.com/ishiinopasokon8610-afk/image-list/main/images/register-sabicon.png';
+      document.head.appendChild(link);
+    }
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', install);
+  else install();
 })();
