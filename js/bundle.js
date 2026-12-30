@@ -12367,7 +12367,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.141';
+const APP_VERSION = 'v3.0.142';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -15596,9 +15596,6 @@ haruBundle.add("clerk-screen-auth-guard-system.js", function () {
             if (screenId === SCREEN_ID) {
                 if (passOnce) {
                     passOnce = false;
-                } else if (hasManagerBarcode()) {
-                    if (typeof requestManagerAuth === 'function') requestManagerAuth(TARGET);
-                    return;
                 }
             }
             return original.apply(this, arguments);
@@ -27325,7 +27322,7 @@ haruBundle.add("touch-quiet-scroll-price-system.js", function () {
     // 上ほど緊急度が高い。見出しに含まれる言葉で判定する
     var ORDER = [
         'セルフレジの様子', 'ホーム画面に追加', 'お席案内', '呼び出し番号', '通知の履歴',
-        'データのバックアップ', '手動バックアップ', 'Firebase', 'よくある質問', '客用画面のお知らせ',
+        'データのバックアップ', '手動バックアップ', 'ポイントの付け方', 'Firebase', 'よくある質問', '客用画面のお知らせ',
         '券売機', '商品連動クーポン', 'ポイント倍率', '会員ランク', '商品の分類', '税抜き', '税率',
         'お会計完了時', 'レシート（ロゴ下）', 'ロゴの登録', '背景の登録', '使い方説明書', '周辺機器', '利用規約',
         '初期化' // 急ぎではなく、押し間違いが危ないので一番下
@@ -29304,6 +29301,10 @@ window.haruTopLayer = function (el) {
       '<p class="migration-desc" style="display:none"></p>';
     var btn = block.querySelector('button');
     var msg = block.querySelectorAll('p')[1];
+    // ほかの見た目の調整に負けて白地に白文字にならないように、色を固定する
+    [['background', '#1565c0'], ['color', '#fff'], ['border', '0'], ['border-radius', '8px'], ['padding', '14px 20px'],
+     ['font-size', '17px'], ['font-weight', '700'], ['opacity', '1'], ['width', '100%'], ['max-width', '420px']
+    ].forEach(function (p) { btn.style.setProperty(p[0], p[1], 'important'); });
     btn.addEventListener('click', function () {
       if (deferred) {
         var ev = deferred;
@@ -29332,4 +29333,511 @@ window.haruTopLayer = function (el) {
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', install);
   else install();
+})();
+
+/* ===================== haru-shop-options（ポイント設定・割増給与・商品一括追加・権限・再読み込み認証） ===================== */
+(function () {
+  'use strict';
+  var RULE_KEY = 'pos_point_rule', PREM_KEY = 'pos_wage_premium', PERM_KEY = 'pos_clerk_perms', LOCK_KEY = 'haru_reload_lock';
+  var PERMS = [['register', 'レジ打ち'], ['product', '商品管理'], ['history', '会計履歴'], ['sales', '売上・分析'],
+    ['customer', '会員・顧客管理'], ['settings', 'データ管理・設定'], ['wipe', 'データ全消去'], ['export', 'ファイル書き出し']];
+  var DEFAULT_PERMS = ['register', 'product', 'history'];
+  var SCREEN_PERM = { 'register-screen': 'register', 'product-screen': 'product', 'history-screen': 'history',
+    'sales-mgmt-screen': 'sales', 'analytics-screen': 'sales', 'customer-mgmt-screen': 'customer', 'migration-screen': 'settings' };
+
+  var BTN_BASE = 'flex:1;padding:14px 18px;font-size:17px;font-weight:bold;border-radius:8px;cursor:pointer;opacity:1';
+  var BTN_SUB = BTN_BASE + ';background:#f4f4f4;color:#222;border:1px solid #ccc';
+  var BTN_MAIN = BTN_BASE + ';background:#9c27b0;color:#fff;border:1px solid #9c27b0';
+  function $(id) { return document.getElementById(id); }
+  function load(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) || fallback; } catch (e) { return fallback; } }
+  function save(key, value) { localStorage.setItem(key, JSON.stringify(value)); }
+  function sound(n) { if (typeof playSound === 'function') playSound(n); }
+  function msg(t) { if (typeof showCustomConfirm === 'function') showCustomConfirm(t, t, function () {}, true); else alert(t); }
+  function half(s) { return String(s).normalize('NFKC').trim(); }
+  function clerkList() { return (typeof clerks !== 'undefined' && Array.isArray(clerks)) ? clerks : []; }
+  function hasManager() {
+    if (typeof window.haruManagerClerks === 'function') return window.haruManagerClerks().length > 0;
+    return clerkList().some(function (c) { return c.barcode && String(c.name).indexOf('店長') !== -1; });
+  }
+  function el(tag, attrs, html) {
+    var e = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) { e.setAttribute(k, attrs[k]); });
+    if (html) e.innerHTML = html;
+    return e;
+  }
+  function overlay(id, inner, opaque) {
+    var w = el('div', { id: id, style: 'position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;background:' + (opaque ? '#263238' : 'rgba(0,0,0,.55)') });
+    w.appendChild(el('div', { style: 'background:#fff;color:#222;padding:20px;border-radius:10px;width:min(92vw,520px);max-height:90vh;overflow:auto;box-sizing:border-box;text-align:left' }, inner));
+    document.body.appendChild(w);
+    return w;
+  }
+
+  /* ---------- 店長認証（共通） ---------- */
+  var pending = null; // 開いている認証画面
+  function askManager(title, onOk, opaque) {
+    if (!hasManager()) { onOk(); return; } // 店長未登録のときは締め出さない
+    if (pending) return;
+    var w = overlay('haru-auth', '<p style="font-size:22px;font-weight:bold;color:#6a1b9a;text-align:center;margin:0 0 14px">店長認証</p>' +
+      '<p style="text-align:center;color:#555;margin:0 0 16px">' + title + '。<br>店長用バーコードをスキャンするか、入力してください。</p>' +
+      '<input type="password" autocomplete="off" placeholder="店長用バーコード" style="width:100%;font-size:20px;padding:14px;box-sizing:border-box;text-align:center;border:2px solid #222;border-radius:8px;background:#fff;color:#222">' +
+      '<p style="color:#c62828;text-align:center;margin:6px 0;min-height:1.2em"></p><div style="display:flex;gap:14px">' +
+      '<button type="button" style="' + BTN_SUB + (opaque ? ';display:none' : '') + '">キャンセル</button>' +
+      '<button type="button" style="' + BTN_MAIN + '">認証して開く</button></div>', opaque);
+    var input = w.querySelector('input'), err = w.querySelector('input + p'), btns = w.querySelectorAll('button'), busy = false;
+    function close() { pending = null; w.remove(); }
+    async function run() {
+      if (busy || !input.value) return;
+      busy = true;
+      var ok = false;
+      try {
+        ok = window.haruCheckManagerCode ? await window.haruCheckManagerCode(input.value)
+          : clerkList().some(function (c) { return String(c.name).indexOf('店長') !== -1 && c.barcode === half(input.value); });
+      } catch (e) {}
+      busy = false;
+      if (ok) { close(); sound('success'); onOk(); return; }
+      sound('error'); err.textContent = 'バーコードが違います。'; input.value = ''; input.focus();
+    }
+    pending = { el: w, run: run };
+    btns[0].onclick = close;
+    btns[1].onclick = run;
+    setTimeout(function () { input.focus(); }, 50);
+  }
+  // 認証中は、ほかの画面のキー操作（バーコード読み取りなど）を止める
+  ['keydown', 'keypress', 'keyup'].forEach(function (type) {
+    window.addEventListener(type, function (e) {
+      if (!pending) return;
+      e.stopImmediatePropagation();
+      var input = pending.el.querySelector('input');
+      if (e.target !== input) { input.focus(); if (e.key === 'Enter' || e.key === 'Tab') e.preventDefault(); }
+      if (type === 'keydown' && e.key === 'Enter') { e.preventDefault(); pending.run(); }
+    }, true);
+  });
+
+  /* ---------- 再読み込みしたら自動で店長ロック（認証画面は出さない） ---------- */
+  function lockSilently() {
+    try {
+      if (typeof managerAuthDone !== 'undefined') managerAuthDone = false;
+      sessionStorage.removeItem('pos_manager_auth');
+      sessionStorage.removeItem('pos_manager_auth_time');
+      if (typeof window.lockManagerSilently === 'function') window.lockManagerSilently();
+      if (typeof updateManagerButtonState === 'function') updateManagerButtonState();
+      var api = document.getElementById('api-settings-container');
+      if (api) api.style.display = 'none';
+    } catch (e) { console.warn('[自動ロック] 店長ロックに失敗:', e); }
+  }
+  function reloadLock() {
+    sessionStorage.removeItem(LOCK_KEY); // 前の版の「認証待ち」の印を消す
+    var nav = performance.getEntriesByType('navigation')[0];
+    if (!nav || nav.type !== 'reload') return;
+    // 前に開いていた画面に戻すと認証画面が出ることがあるので、ホームから始める
+    if (location.hash) history.replaceState(null, '', location.pathname + location.search + '#home');
+    lockSilently();
+    window.addEventListener('load', lockSilently); // ほかの仕組みがそろってから、もう一度かける
+  }
+
+  /* ---------- 権限 ---------- */
+  function currentClerkName() {
+    var saved = localStorage.getItem('pos_active_clerk'); // ログインと担当者切り替えの両方で更新される
+    if (saved) return saved;
+    return (typeof activeClerkName !== 'undefined' && activeClerkName) || '';
+  }
+  // true / false = 担当者の権限設定で決まる、null = 設定なし（今までどおり）
+  function allowed(perm) {
+    var name = currentClerkName();
+    if (String(name).indexOf('店長') !== -1) return true;
+    if (typeof managerAuthDone !== 'undefined' && managerAuthDone) return true;
+    var list = load(PERM_KEY, {})[name];
+    return list ? list.indexOf(perm) !== -1 : null;
+  }
+  function deny() { sound('error'); msg('この操作の権限がありません。店長にご相談ください。'); }
+
+  function hookAccess() {
+    if (typeof window.canAccessScreen === 'function') {
+      var access = window.canAccessScreen;
+      window.canAccessScreen = function (screenId) {
+        if (screenId === 'clerk-screen') return true; // 担当者管理は認証なしで開ける（変更・削除・権限は認証あり）
+        var perm = SCREEN_PERM[screenId];
+        if (perm && typeof isLoggedIn === 'function' && isLoggedIn()) {
+          var a = allowed(perm);
+          if (a !== null) return a;
+          if (perm === 'product') return true; // 商品管理は誰でも開ける
+        }
+        return access.apply(this, arguments);
+      };
+    }
+    if (typeof window.requestManagerAuth === 'function') {
+      var request = window.requestManagerAuth;
+      window.requestManagerAuth = function (target) {
+        if (target === 'product') { window.showScreen('product-screen'); return; }
+        return request.apply(this, arguments);
+      };
+    }
+  }
+
+  function openPermDialog(name) {
+    var all = load(PERM_KEY, {}), now = all[name] || DEFAULT_PERMS;
+    var w = overlay('haru-perm', '<p style="font-weight:bold;margin:0 0 12px"></p>' +
+      '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px">' +
+      PERMS.map(function (p) {
+        return '<label><input type="checkbox" value="' + p[0] + '"' + (now.indexOf(p[0]) !== -1 ? ' checked' : '') + '> ' + p[1] + '</label>';
+      }).join('') + '</div><div style="display:flex;gap:14px;margin-top:18px"><button type="button" style="' + BTN_SUB + '">キャンセル</button><button type="button" style="' + BTN_MAIN + '">OK</button></div>');
+    w.querySelector('p').textContent = '権限の選択：' + name;
+    var btns = w.querySelectorAll('button');
+    btns[1].onclick = function () {
+      all[name] = Array.prototype.map.call(w.querySelectorAll('input:checked'), function (i) { return i.value; });
+      save(PERM_KEY, all); sound('success'); w.remove();
+    };
+    btns[0].onclick = function () { w.remove(); };
+  }
+  function addPermButtons() {
+    var body = $('clerk-tbody');
+    if (!body) return;
+    body.querySelectorAll('button[onclick^="editClerk("]').forEach(function (b) {
+      if (b.parentNode.querySelector('.haru-perm-btn')) return;
+      var index = Number(b.getAttribute('onclick').replace(/\D/g, ''));
+      var btn = el('button', { type: 'button', 'class': 'select-btn haru-perm-btn', style: 'background:#00796b' });
+      btn.textContent = '権限';
+      btn.onclick = function () {
+        var c = clerkList()[index];
+        if (!c) return;
+        if (String(c.name).indexOf('店長') !== -1) { msg('店長はすべての権限があります。'); return; }
+        askManager('権限を変更するには店長認証が必要です', function () { openPermDialog(c.name); });
+      };
+      b.parentNode.insertBefore(btn, b);
+    });
+  }
+
+  var renaming = null; // 名前を変えた担当者の権限を引き継ぐ
+  var passClerk = false;
+  window.addEventListener('click', function (e) {
+    if (!e.target || !e.target.closest) return;
+    var b = e.target.closest('[onclick^="editClerk("],[onclick^="deleteClerk("]');
+    if (b && !passClerk) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      var index = Number(b.getAttribute('onclick').replace(/\D/g, ''));
+      var isEdit = b.getAttribute('onclick').indexOf('editClerk') === 0;
+      askManager('担当者の' + (isEdit ? '変更' : '削除') + 'には店長認証が必要です', function () {
+        if (isEdit) renaming = { index: index, name: (clerkList()[index] || {}).name };
+        passClerk = true;
+        try { (isEdit ? editClerk : deleteClerk)(index); } finally { passClerk = false; }
+      });
+      return;
+    }
+    if (e.target.closest('[onclick^="confirmResetAllData"]') && allowed('wipe') === false) {
+      e.preventDefault(); e.stopImmediatePropagation(); deny(); return;
+    }
+    if (e.target.closest('.csv-export-btn:not(#payroll-calc-btn),button[onclick^="export"]') && allowed('export') === false) {
+      e.preventDefault(); e.stopImmediatePropagation(); deny(); return;
+    }
+    if (renaming && e.target.closest('#edit-clerk-modal')) {
+      var r = renaming;
+      setTimeout(function () {
+        var c = clerkList()[r.index], all = load(PERM_KEY, {});
+        if (c && c.name !== r.name && all[r.name]) { all[c.name] = all[r.name]; delete all[r.name]; save(PERM_KEY, all); r.name = c.name; }
+      }, 300);
+    }
+  }, true);
+
+  /* ---------- ポイントの付け方 ---------- */
+  function hookPoints() {
+    var original = window.addPurchaseAndGetRewardRate;
+    if (typeof original !== 'function') return;
+    window.addPurchaseAndGetRewardRate = function (cust, amount) {
+      var rate = original.apply(this, arguments); // 会員ランク用の購入額はそのまま集計
+      var rule = load(RULE_KEY, null);
+      if (!rule || !(rule.yen > 0) || !(amount > 0)) return rate;
+      var points = Math.floor(amount / rule.yen) * rule.pt;
+      if (rule.rank) points = Math.floor(points * rate / 0.5); // レギュラー(0.5%)を1倍にする
+      return (points + 0.5) * 100 / amount; // register.js の切り捨て計算で points になる値
+    };
+  }
+  function addPointBlock() {
+    var screen = $('migration-screen');
+    if (!screen || $('haru-point-block')) return;
+    var rule = load(RULE_KEY, null) || {};
+    var block = el('div', { id: 'haru-point-block', 'class': 'migration-block' },
+      '<h3 class="migration-title">🎯 ポイントの付け方</h3>' +
+      '<p class="migration-desc"><input type="number" min="1" class="modal-input small" style="width:7em"> 円ごとに <input type="number" min="0" class="modal-input small" style="width:6em"> ポイント</p>' +
+      '<p class="migration-desc"><label><input type="checkbox"> 会員ランクで増やす（シルバー2倍・ゴールド4倍・ダイヤモンド6倍）</label></p>' +
+      '<div class="haru-point-table" style="margin:0 0 14px"></div>' +
+      '<div style="display:flex;gap:14px;flex-wrap:wrap"><button type="button" style="' + BTN_MAIN + '">保存する</button><button type="button" style="' + BTN_SUB + '">元の計算に戻す</button></div>');
+    var inputs = block.querySelectorAll('input'), btns = block.querySelectorAll('button');
+    inputs[0].value = rule.yen || 200; inputs[1].value = rule.pt === undefined ? 1 : rule.pt; inputs[2].checked = !!rule.rank;
+    var tableBox = block.querySelector('.haru-point-table');
+    function drawTable() {
+      var yen = Math.floor(Number(inputs[0].value)), pt = Math.floor(Number(inputs[1].value));
+      if (!inputs[2].checked || !(yen >= 1) || !(pt >= 0)) { tableBox.style.display = 'none'; return; }
+      var cell = 'border:1px solid #999;padding:8px 6px;text-align:center;word-break:keep-all;overflow-wrap:anywhere';
+      var rows = [['レギュラー', 1], ['シルバー', 2], ['ゴールド', 4], ['ダイヤモンド', 6]].map(function (r) {
+        var total = pt * r[1], per = total ? yen / total : 0;
+        var one = !total ? '付かない' : (Number.isInteger(per) ? '' : '約') + (Math.round(per * 10) / 10).toLocaleString() + '円で1pt';
+        return '<tr><th style="' + cell + '">' + r[0] + '</th><td style="' + cell + '">' + one + '</td><td style="' + cell + '">' +
+          yen.toLocaleString() + '円ごとに' + total.toLocaleString() + 'pt</td></tr>';
+      }).join('');
+      tableBox.innerHTML = '<table style="width:100%;max-width:640px;min-width:0;table-layout:fixed;border-collapse:collapse;font-size:clamp(12px,3.4vw,16px)">' +
+        '<thead><tr><th style="' + cell + '">ランク</th><th style="' + cell + '">1ポイントの目安</th><th style="' + cell + '">実際の付き方</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+        '<p style="font-size:12px;margin:6px 0 0">ポイントは「実際の付き方」の金額に届くごとにまとめて付きます（端数は切り捨て）。</p>';
+      tableBox.style.display = 'block';
+    }
+    inputs.forEach(function (i) { i.addEventListener('input', drawTable); i.addEventListener('change', drawTable); });
+    drawTable();
+    btns[0].onclick = function () {
+      var yen = Math.floor(Number(inputs[0].value)), pt = Math.floor(Number(inputs[1].value));
+      if (!(yen >= 1) || !(pt >= 0)) { msg('正しい数字を入力してください。'); return; }
+      save(RULE_KEY, { yen: yen, pt: pt, rank: inputs[2].checked }); sound('success'); msg(yen + '円ごとに' + pt + 'ポイントで保存しました。');
+    };
+    btns[1].onclick = function () { localStorage.removeItem(RULE_KEY); save(RULE_KEY, {}); msg('会員ランクの還元率での計算に戻しました。'); };
+    screen.appendChild(block);
+  }
+
+  /* ---------- 割増つきの給与計算 ---------- */
+  function premium() { return Object.assign({ common: 0, over: 0.25, night: 0.25, holiday: 0.35, hours: 8 }, load(PREM_KEY, {})); }
+  function at(date, time) { return combineDateAndTimeRobust(date, time); }
+  function nightMinutes(from, to) { // 22:00〜翌5:00と重なる分数
+    var total = 0, day = new Date(from.getFullYear(), from.getMonth(), from.getDate());
+    [[0, 5], [22, 29]].forEach(function (r) {
+      var s = day.getTime() + r[0] * 3600000, e = day.getTime() + r[1] * 3600000;
+      total += Math.max(0, Math.min(to.getTime(), e) - Math.max(from.getTime(), s));
+    });
+    return total / 60000;
+  }
+  function hookPay() {
+    if (typeof window.calcPayForRecord !== 'function') return;
+    var original = window.calcPayForRecord;
+    window.calcPayForRecord = function (rec, wageRates) {
+      var config = wageRates[getEmploymentTypeForClerk(rec.clerkName)] || getDefaultWageRates().staff;
+      var minutes = calcWorkedMinutesForPayroll(rec);
+      if (minutes === null || config.mode === 'daily') return original.apply(this, arguments);
+      var p = premium(), holiday = isHolidayDateForPayroll(rec.date);
+      var rate = p.common > 0 ? p.common : Number(holiday ? config.holidayHourly : config.weekdayHourly) || 0;
+      var night = nightMinutes(at(rec.date, rec.clockIn), at(rec.date, rec.clockOut));
+      if (rec.breakStart && rec.breakEnd) {
+        var bs = at(rec.date, rec.breakStart), be = at(rec.date, rec.breakEnd);
+        if (bs && be) night -= nightMinutes(bs, be);
+      }
+      var weighted = minutes + Math.max(0, minutes - p.hours * 60) * p.over + Math.max(0, night) * p.night + (holiday ? minutes * p.holiday : 0);
+      return Math.round(weighted / 60 * rate);
+    };
+  }
+  function addPremiumBlock() {
+    var screen = $('clerk-screen');
+    if (!screen || $('haru-premium-block')) return;
+    var p = premium();
+    var fields = [['common', '共通時給（0なら区分ごとの時給）'], ['over', '時間外倍率'], ['night', '深夜倍率'], ['holiday', '休日倍率'], ['hours', '所定時間（1日）']];
+    var block = el('div', { id: 'haru-premium-block', 'class': 'migration-block' },
+      '<h3 class="migration-title">⏱ 割増の設定</h3><p class="migration-desc">倍率は上乗せ分です（0.25なら25%増し）。深夜は22時〜5時、休日は土日です。時給で計算する人だけに使います。</p>' +
+      '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px">' +
+      fields.map(function (f) { return '<label style="display:flex;align-items:center;gap:6px' + (f[0] === 'common' ? ';grid-column:1/-1' : '') + '"><span>' + f[1] + '：</span><input type="number" min="0" step="any" data-key="' + f[0] + '" class="modal-input small" style="width:6em;flex:none;margin:0"></label>'; }).join('') + '</div>');
+    block.querySelectorAll('input').forEach(function (i) {
+      i.value = p[i.dataset.key];
+      i.onchange = function () {
+        var next = premium();
+        next[i.dataset.key] = Math.max(0, Number(i.value) || 0);
+        save(PREM_KEY, next); i.value = next[i.dataset.key]; sound('click');
+      };
+    });
+    screen.appendChild(block);
+  }
+
+  /* ---------- 商品の一括追加 ---------- */
+  function splitLine(line) {
+    var cells = [], cur = '', quoted = false, sep = line.indexOf('\t') !== -1 ? '\t' : ',';
+    line = line.replace(/，|、/g, ',');
+    for (var i = 0; i < line.length; i++) {
+      var ch = line[i];
+      if (ch === '"') { if (quoted && line[i + 1] === '"') { cur += '"'; i++; } else quoted = !quoted; }
+      else if (ch === sep && !quoted) { cells.push(cur); cur = ''; }
+      else cur += ch;
+    }
+    cells.push(cur);
+    return cells.map(function (c) { return c.trim(); });
+  }
+  function autoJan(used) {
+    var n = Date.now() % 10000000000;
+    for (;;) {
+      var body = '20' + String(n++).padStart(10, '0'), sum = 0;
+      for (var i = 0; i < 12; i++) sum += Number(body[i]) * (i % 2 ? 3 : 1);
+      var jan = body + ((10 - sum % 10) % 10);
+      if (!used[jan]) return jan;
+    }
+  }
+  function bulkAdd(text) {
+    var lines = text.replace(/^\uFEFF/, '').split(/\r?\n/).filter(function (l) { return l.trim(); });
+    if (!lines.length) { msg('追加する商品を入力してください。'); return false; }
+    var col = { name: 0, price: 1, genre: 2, tax: 3, jan: 4 };
+    var head = splitLine(lines[0]);
+    if (head.some(function (h) { return /商品名/.test(h); })) {
+      var find = function (re) { return head.findIndex(function (h) { return re.test(h); }); };
+      col = { name: find(/商品名/), price: find(/価格|値段|単価/), genre: find(/種類|分類|カテゴリ|ジャンル/), tax: find(/税率/), jan: find(/JAN|バーコード/i) };
+      lines.shift();
+    }
+    var used = {}, errors = [], added = 0, addedJans = [];
+    products.forEach(function (p) { used[p.jan] = true; });
+    lines.forEach(function (line, i) {
+      var c = splitLine(line), get = function (k) { return col[k] >= 0 ? (c[col[k]] || '') : ''; };
+      var name = get('name'), priceText = half(get('price')).replace(/[¥円,\s]/g, '');
+      var tax = half(get('tax')).replace('%', ''), jan = half(get('jan'));
+      if (!name || !/^\d+$/.test(priceText)) { errors.push((i + 1) + '行目：商品名か値段がありません'); return; }
+      if (jan && used[jan]) { errors.push((i + 1) + '行目：同じJANがあります'); return; }
+      if (jan && !/^[0-9A-Za-z-]+$/.test(jan)) { errors.push((i + 1) + '行目：JANが正しくありません'); return; }
+      jan = jan || autoJan(used);
+      used[jan] = true; addedJans.push(jan);
+      products.push({ jan: jan, name: name, genre: get('genre') || 'その他商品', price: Number(priceText),
+        taxRate: tax !== '' && !isNaN(Number(tax)) ? Number(tax) : 8, ageCheck: false, fraudCheck: false });
+      added++;
+    });
+    if (added) {
+      save('pos_products', products);
+      var deleted = load('pos_deleted_products', null); // 削除済み扱いを解除
+      if (Array.isArray(deleted)) save('pos_deleted_products', deleted.filter(function (d) { return addedJans.indexOf(d && d.jan ? d.jan : d) === -1; }));
+      if (typeof renderProducts === 'function') renderProducts();
+      sound('success');
+    }
+    msg(added + '件追加しました。' + (errors.length ? '追加できなかった行：' + errors.slice(0, 5).join('、') + (errors.length > 5 ? ' ほか' : '') : ''));
+    return errors.length === 0;
+  }
+  async function readFile(file) {
+    var data = await file.arrayBuffer();
+    if (/\.xlsx?$/i.test(file.name)) {
+      if (typeof XLSX === 'undefined') { msg('Excelを読み込めません。CSVで保存してください。'); return ''; }
+      var book = XLSX.read(data, { type: 'array' });
+      return XLSX.utils.sheet_to_csv(book.Sheets[book.SheetNames[0]]);
+    }
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(data); }
+    catch (e) { return new TextDecoder('shift_jis').decode(data); }
+  }
+  function addBulkBlock() {
+    var screen = $('product-screen');
+    if (!screen || $('haru-bulk-block')) return;
+    var block = el('details', { id: 'haru-bulk-block', 'class': 'migration-block' },
+      '<summary style="font-weight:bold;cursor:pointer">📥 商品を一括追加</summary>' +
+      '<p class="migration-desc">1行に1商品。「商品名,値段,種類,税率,JAN」の順（種類から後ろは省略OK）</p>' +
+      '<textarea rows="6" style="width:100%;box-sizing:border-box" placeholder="りんご,150\nお茶,130,飲料/お酒,8"></textarea>' +
+      '<p class="migration-desc">ファイルから読み込む（CSV・テキスト・Excel）：<input type="file" accept=".csv,.txt,.tsv,.xlsx,.xls"></p>' +
+      '<button type="button" style="' + BTN_MAIN + ';width:100%">まとめて追加する</button>');
+    var area = block.querySelector('textarea'), file = block.querySelector('input');
+    file.onchange = async function () {
+      if (!file.files[0]) return;
+      try { area.value = await readFile(file.files[0]); } catch (e) { msg('ファイルを読み込めませんでした。'); }
+      file.value = '';
+    };
+    block.querySelector('button').onclick = function () { if (bulkAdd(area.value)) area.value = ''; };
+    var form = screen.querySelector('.input-form');
+    screen.insertBefore(block, form ? form.nextSibling : null);
+  }
+
+  /* 給与・割増の設定は店長認証してから変える（一度認証したら、担当者管理を出るまでOK） */
+  var payUnlocked = false, payBefore = new WeakMap();
+  var PAY_AREA = '#clerk-employment-type-block, #haru-premium-block';
+  window.addEventListener('focusin', function (e) {
+    if (e.target.closest && e.target.closest(PAY_AREA)) payBefore.set(e.target, e.target.value);
+  }, true);
+  window.addEventListener('change', function (e) {
+    var input = e.target;
+    if (payUnlocked || !input.closest || !input.closest(PAY_AREA) || !hasManager()) return;
+    e.stopImmediatePropagation();
+    var next = input.value;
+    if (payBefore.has(input)) input.value = payBefore.get(input); // 認証できるまでは元の値
+    askManager('給与の設定を変えるには店長認証が必要です', function () {
+      payUnlocked = true;
+      input.value = next;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  }, true);
+  function watchPayLock() {
+    var screen = $('clerk-screen');
+    if (!screen) return;
+    new MutationObserver(function () { if (!screen.classList.contains('active')) payUnlocked = false; })
+      .observe(screen, { attributes: true, attributeFilter: ['class'] });
+  }
+
+  // 「店長」という名前の追加は、店長になりすませるので認証する
+  function hookAddClerk() {
+    if (typeof window.addClerk !== 'function') return;
+    var add = window.addClerk;
+    window.addClerk = function () {
+      var self = this, args = arguments, name = $('new-clerk-name');
+      if (name && name.value.indexOf('店長') !== -1) {
+        askManager('店長を追加するには店長認証が必要です', function () { add.apply(self, args); });
+        return;
+      }
+      return add.apply(self, args);
+    };
+  }
+
+  /* ---------- 「権限がありません」は、ほかの声に消されないように読み上げる ---------- */
+  function hookPermissionVoice() {
+    var synth = window.speechSynthesis, original = window.showCustomConfirm;
+    if (!synth || typeof original !== 'function') return;
+    var realSpeak = synth.speak.bind(synth), realCancel = synth.cancel.bind(synth), locked = false, timer = null, current = null;
+    function release() { locked = false; current = null; clearTimeout(timer); }
+    synth.speak = function (u) { if (!locked) realSpeak(u); };
+    synth.cancel = function () { if (!locked) realCancel(); };
+    function say(text) {
+      var c = clerkList().find(function (x) { return x.name === currentClerkName(); });
+      if (c && c.voiceEnabled === false) return; // 「音声なし」の担当者は今までどおり
+      release(); realCancel();
+      var u = current = new SpeechSynthesisUtterance(text);
+      u.lang = 'ja-JP'; u.volume = 1;
+      u.onend = u.onerror = function () { if (current === u) release(); };
+      locked = true;
+      timer = setTimeout(release, 5000); // 終了の通知が来ない端末でも必ず解除する
+      realSpeak(u);
+    }
+    window.showCustomConfirm = function (displayMsg) {
+      var result = original.apply(this, arguments);
+      if (String(displayMsg).indexOf('権限がありません') !== -1) {
+        say(String(displayMsg).indexOf('操作') !== -1 ? 'この操作の権限がありません' : 'この画面を開く権限がありません');
+      }
+      return result;
+    };
+  }
+
+  /* ---------- ポイント・給与の設定をFirebaseで連携 ---------- */
+  // 変えた時の送信は extra-settings-sync が行う。ここでは、起動した時と
+  // ほかの端末から「全部ください」と言われた時にも、今の設定を送る
+  var SHARED_KEYS = [RULE_KEY, PREM_KEY, PERM_KEY, 'pos_point_multiplier', 'pos_wage_rates', 'pos_clerk_wages', 'pos_clerk_employment_types', 'pos_paid_leave'];
+  function sendShared() {
+    if (typeof channel === 'undefined' || !channel) return;
+    var meta = load('pos_sync_settings_meta', {});
+    SHARED_KEYS.forEach(function (key) {
+      var value = localStorage.getItem(key);
+      if (value === null || !meta[key]) return; // 変えたことがない設定は送らない（ほかの端末を上書きしない）
+      channel.publish('settings-sync', { key: key, value: value, updatedAt: meta[key], senderId: typeof SYNC_DEVICE_ID !== 'undefined' ? SYNC_DEVICE_ID : null, time: Date.now() });
+    });
+  }
+  function hookSharedSync() {
+    if (typeof channel === 'undefined' || !channel) { setTimeout(hookSharedSync, 500); return; }
+    channel.subscribe('sync-request', function (m) {
+      if (m && m.data && m.data.senderId !== (typeof SYNC_DEVICE_ID !== 'undefined' ? SYNC_DEVICE_ID : null)) sendShared();
+    });
+    window.addEventListener('pos-sync-ready', function () { setTimeout(sendShared, 4000); }); // 先にほかの端末の新しい値を受け取る
+    if (window.PosSync && window.PosSync.isReady && window.PosSync.isReady()) setTimeout(sendShared, 4000);
+  }
+  // ほかの端末で変わった値を、開いている入力欄にも反映する
+  window.addEventListener('pos-setting-synced', function (e) {
+    var key = e.detail && e.detail.key;
+    if (key === RULE_KEY && $('haru-point-block')) {
+      var rule = load(RULE_KEY, {}), inputs = $('haru-point-block').querySelectorAll('input');
+      inputs[0].value = rule.yen || 200; inputs[1].value = rule.pt === undefined ? 1 : rule.pt; inputs[2].checked = !!rule.rank;
+      inputs[2].dispatchEvent(new Event('change')); // 表も描き直す
+    }
+    if (key === PREM_KEY && $('haru-premium-block')) {
+      var p = premium();
+      $('haru-premium-block').querySelectorAll('input').forEach(function (i) { i.value = p[i.dataset.key]; });
+    }
+  });
+
+  function start() {
+    hookSharedSync();
+    reloadLock();
+    watchPayLock();
+    addBulkBlock(); addPointBlock(); addPremiumBlock();
+    var body = $('clerk-tbody');
+    if (body) new MutationObserver(addPermButtons).observe(body, { childList: true, subtree: true });
+    addPermButtons();
+  }
+  document.addEventListener('DOMContentLoaded', start);
+  // ほかの仕組みが関数を用意し終わってから差し込む
+  window.addEventListener('load', function () { hookPoints(); hookPay(); hookAccess(); hookAddClerk(); hookPermissionVoice(); });
 })();
