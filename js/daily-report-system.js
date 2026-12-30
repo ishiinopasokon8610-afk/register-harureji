@@ -806,6 +806,11 @@
         if (typeof diff === 'number' && o.counted !== undefined) o.diff = diff;
         const r = buildReport(key, o);
         saveReport(r);
+if (localStorage.getItem('pos_daily_report_auto_save') === '0') {
+closeShotResolve = () => {};   // レジ締レシートの画像も保存しない
+if (window.haruReportBusy) window.haruReportBusy(false);
+return;
+}
         const dir = getDir();
         const shot = new Promise(resolve => {
             closeShotResolve = resolve;
@@ -900,6 +905,7 @@
         p.setAttribute('data-html2canvas-ignore', 'true');   // 精算レシートの写真には写さない
         p.innerHTML =
             '<h3>📑 日報・レシート（CSV／写真）</h3>' +
+'<label style="display:flex;align-items:center;gap:8px;font-weight:700;color:#222;margin:6px 0"><input type="checkbox" id="drs-auto-save" style="width:20px;height:20px">業務終了のときに日報を保存する</label>' +
             '<p class="drs-note">「本日の業務を終了」すると、日報（Excel）とレシート写真が、1つのフォルダにまとめて自動保存されます。あとからいつでも再発行できます。</p>' +
             '<p class="drs-note" id="drs-refund-count"></p>' +
             '<div style="font-weight:700;margin:6px 0 2px;color:#222">決済端末の日計と照合（任意）</div>' +
@@ -910,6 +916,9 @@
             '<button class="drs-btn sub" id="drs-folder-panel">📁 保存フォルダを選ぶ</button>' +
             '</div>';
         screen.appendChild(p);
+const auto = document.getElementById('drs-auto-save');
+auto.checked = localStorage.getItem('pos_daily_report_auto_save') !== '0';
+auto.onchange = () => localStorage.setItem('pos_daily_report_auto_save', auto.checked ? '1' : '0');
         document.getElementById('drs-open').onclick = () => openModal();
         document.getElementById('drs-folder-panel').onclick = chooseFolder;
         refreshTerminalRows();

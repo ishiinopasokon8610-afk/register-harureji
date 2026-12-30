@@ -12373,7 +12373,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.138';
+const APP_VERSION = 'v3.0.139';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -12895,12 +12895,13 @@ haruBundle.add("staff-auth-system.js", function () {
         input.value = '';
         haruToFront(m);
         m.style.display = 'flex';
+        if (window.haruTopLayer) window.haruTopLayer(m);
         setTimeout(() => { try { input.focus(); } catch (e) {   } }, 50);
         say(opts.speak || 'てんいん にんしょう');
     }
     function hide() {
         const m = $(MODAL_ID);
-        if (m) m.style.display = 'none';
+        if (m) { m.style.display = 'none'; try { m.hidePopover(); } catch (e) {} }
     }
     function verify() {
         const input = $('haru-staff-auth-input');
@@ -21532,6 +21533,12 @@ function injectGenreGridSettingsButtonIntoActionSheet(rootId) {
         openTpGenreGridSettingModal();
     };
     list.insertBefore(btn, firstBtn);
+    const reasonBtn = document.createElement('button');
+    reasonBtn.className = 'tp-btn tp-primary';
+    reasonBtn.style.width = '100%';
+    reasonBtn.textContent = '🔔 ご用件の設定';
+    reasonBtn.onclick = function () { root.remove(); window.haruEditCallReasons(); };
+    list.insertBefore(reasonBtn, firstBtn);
     const cancelBtn = document.createElement('button');
     cancelBtn.className = 'tp-btn tp-primary';
     cancelBtn.style.cssText = 'width:100%;background:#e65100';
@@ -28907,6 +28914,135 @@ html.pos-night-mode body #hu-dine button[aria-pressed="true"] { background:#1b5e
   hook();
 })();
 
+/* z-indexで勝てない画面の上にも出せるように、ブラウザの「最上位の層」に表示する */
+window.haruTopLayer = function (el) {
+    // タッチパネル表示中は、画面の外側に置くと出ないことがあるので、タッチパネルの中に入れる
+    var tp = document.getElementById('touch-panel-overlay'), fs = document.fullscreenElement;
+    var host = tp || (fs && fs !== document.documentElement ? fs : document.body);
+    el.removeAttribute('popover');
+    host.appendChild(el);
+    [['display', 'flex'], ['visibility', 'visible'], ['opacity', '1'], ['pointer-events', 'auto'], ['position', 'fixed'],
+     ['inset', '0'], ['width', '100%'], ['height', '100%'], ['align-items', 'center'], ['justify-content', 'center'],
+     ['z-index', '2147483647']].forEach(function (p) { el.style.setProperty(p[0], p[1], 'important'); });
+};
+/* タッチパネルの認証・店員メニューは一番手前に。テーブル選択中は🔒を出さない */
+(function () {
+    var css = document.createElement('style');
+    css.id = 'haru-tp-dialog-front';
+    css.textContent =
+        '#touch-panel-overlay #tp-kiosk-pin-root,#touch-panel-overlay #tp-kiosk-action-root,#touch-panel-overlay #tp-staff-action-root,#touch-panel-overlay #tp-kiosk-exit-root' +
+        '{position:fixed!important;inset:0!important;z-index:2147482000!important;display:flex!important;align-items:center;justify-content:center;padding:20px}' +
+        '#touch-panel-overlay:has(.tp-table-grid) .tp-kiosk-lock-badge{display:none!important}';
+    (document.head || document.documentElement).appendChild(css);
+})();
+
+/* ===================== 呼び出しの履歴と、ご用件の設定 ===================== */
+(function () {
+    var KEY = 'pos_call_reasons';
+    function esc(v) { var d = document.createElement('div'); d.textContent = String(v); return d.innerHTML; }
+    function reasons() { return typeof TOUCH_PANEL_CALL_REASONS !== 'undefined' ? TOUCH_PANEL_CALL_REASONS : null; }
+    // 保存してある内容を、タッチパネルが使う一覧に反映する
+    function apply() {
+        var list = reasons(); if (!list) return false;
+        var saved; try { saved = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { saved = null; }
+        if (Array.isArray(saved) && saved.length) list.splice.apply(list, [0, list.length].concat(saved));
+        return true;
+    }
+    function make(icon, label, old) {
+        if (old && old.label === label && old.icon === icon) return old;
+        return { key: old ? old.key : 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+            icon: icon, label: label, voice: label + ' を おねがいします',
+            notifyTitle: icon + ' ' + label, notifyBodySuffix: 'から「' + label + '」の呼び出しです' };
+    }
+    function store(next) {
+        localStorage.setItem(KEY, JSON.stringify(next));
+        apply();
+    }
+    window.haruEditCallReasons = function () {
+        var list = reasons(); if (!list) return;
+        var rows = list.slice();
+        var wrap = document.createElement('div');
+        wrap.style.cssText = 'background:rgba(0,0,0,.65);padding:12px';
+        var box = document.createElement('div');
+        box.style.cssText = 'background:#fff;color:#222;border-radius:14px;padding:18px;width:min(480px,100%);max-height:90%;overflow:auto';
+        box.innerHTML = '<div style="font-size:20px;font-weight:900">ご用件の設定</div><div data-rows></div>';
+        var area = box.querySelector('[data-rows]');
+        function addRow(r) {
+            var line = document.createElement('div');
+            line.style.cssText = 'display:flex;gap:6px;margin-top:8px';
+            line.innerHTML = '<input data-icon style="width:52px;font-size:18px;text-align:center"><input data-label placeholder="ご用件" style="flex:1;font-size:16px;padding:8px"><button type="button">削除</button>';
+            line.querySelector('[data-icon]').value = r ? r.icon : '🔔';
+            line.querySelector('[data-label]').value = r ? r.label : '';
+            line.querySelector('button').onclick = function () { line.remove(); };
+            line._old = r;
+            area.appendChild(line);
+        }
+        rows.forEach(addRow);
+        function button(text, color, fn) {
+            var b = document.createElement('button'); b.type = 'button'; b.textContent = text;
+            b.style.cssText = 'width:100%;margin-top:10px;padding:12px;border:0;border-radius:8px;font-weight:800;color:#fff;background:' + color;
+            b.onclick = fn; box.appendChild(b);
+        }
+        button('＋ 追加', '#2e6f8e', function () { addRow(null); });
+        button('保存', '#2e7d32', function () {
+            var next = Array.prototype.map.call(area.children, function (line) {
+                var label = line.querySelector('[data-label]').value.trim();
+                return label ? make(line.querySelector('[data-icon]').value.trim() || '🔔', label, line._old) : null;
+            }).filter(Boolean);
+            if (!next.length) return;
+            store(next);
+            try { if (typeof channel !== 'undefined' && channel) channel.publish('touch-panel-menu-setting-event', { action: 'set-call-reasons', reasons: next }); } catch (e) {}
+            wrap.remove();
+        });
+        button('閉じる', '#757575', function () { wrap.remove(); });
+        wrap.appendChild(box);
+        window.haruTopLayer(wrap);
+    };
+    // 呼び出した内容を、注文履歴に残す（席が片付けば、注文履歴と一緒に消える）
+    function sent() {
+        if (typeof touchPanelState === 'undefined') return null;
+        return touchPanelState.sentOrders || (touchPanelState.sentOrders = []);
+    }
+    function hook(name, make2) {
+        var f = window[name];
+        if (typeof f !== 'function' || f.__haruCall) return;
+        window[name] = make2(f); window[name].__haruCall = true;
+    }
+    var listening = false, loaded = false;
+    setInterval(function () {
+        if (!loaded) loaded = apply();
+        hook('sendTouchPanelCallRequest', function (f) {
+            return function (key) {
+                var list = reasons() || [], r = list.filter(function (x) { return x.key === key; })[0] || list[0];
+                var out = f.apply(this, arguments), s = sent();
+                if (s && r) { (s.calls || (s.calls = [])).push({ time: Date.now(), text: r.icon + ' ' + r.label }); }
+                return out;
+            };
+        });
+        hook('renderTouchPanelOrderHistoryModal', function (f) {
+            return function () {
+                var out = f.apply(this, arguments), s = sent();
+                var listEl = document.querySelector('#tp-order-history-root .tp-cart-drawer-list');
+                if (listEl && s && s.calls && s.calls.length) {
+                    listEl.insertAdjacentHTML('afterbegin', '<div class="tp-order-history-block"><div class="tp-order-history-time">呼び出しの履歴</div>' +
+                        s.calls.slice().reverse().map(function (c) {
+                            var t = new Date(c.time);
+                            return '<div class="tp-cart-row"><div>' + esc(c.text) + '</div><div>' + t.getHours() + ':' + ('0' + t.getMinutes()).slice(-2) + '</div></div>';
+                        }).join('') + '</div>');
+                }
+                return out;
+            };
+        });
+        if (!listening && typeof channel !== 'undefined' && channel) {
+            listening = true;
+            channel.subscribe('touch-panel-menu-setting-event', function (m) {
+                var d = m.data || {};
+                if (d.action === 'set-call-reasons' && Array.isArray(d.reasons) && d.reasons.length) store(d.reasons);
+            });
+        }
+    }, 500);
+})();
+
 /* ===================== 店員による注文の取り消し ===================== */
 (function () {
     function esc(v) { var d = document.createElement('div'); d.textContent = String(v); return d.innerHTML; }
@@ -28958,6 +29094,7 @@ html.pos-night-mode body #hu-dine button[aria-pressed="true"] { background:#1b5e
         var fs = document.fullscreenElement;
         (fs && fs !== document.documentElement ? fs : document.body).appendChild(wrap);
         wrap.style.setProperty('z-index', '2147483647', 'important');
+        window.haruTopLayer(wrap);
         var BTN = 'border:0;border-radius:8px;color:#fff;font-weight:800;font-size:16px;padding:10px 14px;margin-left:6px;';
         function draw() {
             var orders = tpFindTableOrderBarcodes(n);
