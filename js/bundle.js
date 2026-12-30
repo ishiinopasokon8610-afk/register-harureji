@@ -3159,7 +3159,7 @@ function injectCustomerBarcodePdfRowButtons() {
     Array.from(tbody.querySelectorAll('tr')).forEach(tr => {
         if (tr.querySelector('.cust-barcode-pdf-cell')) return;
         if (tr.children.length === 0) return;
-        const cellTexts = Array.from(tr.children).map(td => (td.dataset.piOriginal || td.textContent || '').trim());
+        const cellTexts = Array.from(tr.children).map(td => (td.textContent || '').trim());
         const matchedCust = customerList.find(c => c.barcode && cellTexts.includes(c.barcode));
         if (!matchedCust) return;
         const td = document.createElement('td');
@@ -12373,7 +12373,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.136';
+const APP_VERSION = 'v3.0.137';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -13078,7 +13078,7 @@ function ensureRecommendedPeripheralsBlock() {
     block.innerHTML = `
         <h3 class="migration-title" style="color:#424242;">🛒 動作確認済みのおすすめ周辺機器</h3>
         <p style="font-size:12px; color:#777; margin:4px 0 10px;">
-            ※ Amazonアソシエイト等のリンクを含みます。購入いただくと運営者に紹介料が入る場合がありますが、価格は変わりません。
+            ※ Amazonの検索ページへのリンクです。運営者に紹介料は入りません。
         </p>
         ${linksHtml}
     `;
@@ -21534,9 +21534,16 @@ function injectGenreGridSettingsButtonIntoActionSheet(rootId) {
         const n = typeof touchPanelState !== 'undefined' ? Number(touchPanelState.table) : 0;
         if (!n) { alert('先にテーブルを選んでください'); return; }
         root.remove();
-        tpRequestManagerThen(() => window.haruCancelOrders(n));
+        window.haruStaffAuth.request({ desc: '注文を取り消すため、担当者のバーコードをスキャンするか、入力してください。', onSuccess: () => window.haruCancelOrders(n) });
     };
     list.insertBefore(cancelBtn, firstBtn);
+    if (!document.getElementById('haru-sheet-fit')) {
+        const css = document.createElement('style');
+        css.id = 'haru-sheet-fit';
+        css.textContent = '#tp-staff-action-root>*,#tp-kiosk-action-root>*{max-height:92vh;max-height:92dvh;overflow-y:auto}' +
+            'body:has(#tp-staff-action-root,#tp-kiosk-action-root,#haru-cancel) .tp-kiosk-lock-badge{visibility:hidden!important}';
+        document.head.appendChild(css);
+    }
     if (typeof touchPanelState === 'undefined' || touchPanelState.mode !== 'customer') return;
     const seat = document.createElement('button');
     seat.className = 'tp-btn tp-primary';
@@ -21974,7 +21981,7 @@ function tpShowForceCheckoutMenu(num) {
             if (typeof tpOriginalConfirmResetTouchPanelTable === 'function') tpOriginalConfirmResetTouchPanelTable(num);
         });
     });
-    if (tpFindTableOrderBarcodes(num).length) addBtn('🗑 注文を取り消す（店長認証）', '#e65100', () => tpRequestManagerThen(() => window.haruCancelOrders(num)));
+    if (!(typeof touchPanelState !== 'undefined' && touchPanelState.mode === 'customer') && tpFindTableOrderBarcodes(num).length) addBtn('🗑 注文を取り消す（店員認証）', '#e65100', () => window.haruStaffAuth.request({ desc: '注文を取り消すため、担当者のバーコードをスキャンするか、入力してください。', onSuccess: () => window.haruCancelOrders(num) }));
     addBtn('キャンセル', '#757575', () => {});
     wrap.appendChild(box);
     wrap.addEventListener('click', (ev) => { if (ev.target === wrap) wrap.remove(); });
@@ -23586,7 +23593,7 @@ const LEGAL_DOCUMENT_TEXT =
 `【利用規約・プライバシーポリシー】
 
 第1条（目的）
-本規約は、haruレジ（以下「当事業者」といいます）が運営および提供するウェブベースのPOSレジ、顧客管理、タッチパネル注文、タイムカード、売上管理システム「haruレジ」（URL：github.io、以下「本サービス」といいます）の利用条件を定めるものです。
+本規約は、haruレジ（以下「当事業者」といいます）が運営および提供するウェブベースのPOSレジ、顧客管理、タッチパネル注文、タイムカード、売上管理システム「haruレジ」（URL：https://ishiinopasokon8610-afk.github.io/register-harureji/、以下「本サービス」といいます）の利用条件を定めるものです。
 
 本サービスを利用するすべてのユーザー（店舗運営者、店長、店員、従業員、および本サービスにアクセスするすべての者を含み、以下単に「ユーザー」といいます）は、本規約に同意した上で本サービスを利用するものとします。
 
@@ -23753,7 +23760,7 @@ Google Drive、Google翻訳その他、ユーザー自身のアカウントや�
 (4) AI店舗分析：売上・商品・会員などの集計データ（個人情報を含みません）と質問文が、Google Apps Script（中継）を通じてGoogleのGemini APIへ送信されます。通信にともない、IPアドレス等が記録されることがあります。質問文に個人情報を入力しないでください。
 (5) 天気表示（Visual Crossing Weather）：売上分析画面で天気・気温を表示する場合、端末の位置情報（緯度・経度）と日付が、天気データの取得のためにVisual Crossing（weather.visualcrossing.com）へ送信されます。ブラウザの許可が得られず位置情報を取得できない場合は、あらかじめ設定された代替の座標が送信されます。取得した位置情報は、この端末のブラウザ内に保存されます。通信にともない、IPアドレス等が記録されることがあります。
 (6) 画面の部品（ライブラリ、画像、アイコン）：jsDelivr、cdnjs、GitHub等から読み込みます。読み込みの際、IPアドレス等が、それらの提供者に記録されることがあります。
-(7) おすすめ周辺機器のリンク：Amazonアソシエイト等の紹介リンクを含みます。リンク先で購入すると、当事業者に紹介料が入る場合があります。
+(7) おすすめ周辺機器のリンク：Amazonの検索ページへのリンクです。当事業者は紹介料などの収入を受け取りません。
 
 3. 利用目的
 上記の情報は、本サービスの提供、端末間の同期、バックアップ、翻訳、AI店舗分析、天気表示、不具合への対応のために使い、これらに必要な範囲を超えて利用しません。
@@ -23840,7 +23847,7 @@ const FIRST_VISIT_NOTICE_KEY = 'pos_safety_notice_acknowledged';
 const FIRST_VISIT_NOTICE_TEXT = `
 [プライバシーポリシーと利用規約]
 第1条（目的）
-本規約は、haruレジ（以下「当事業者」といいます）が運営および提供するウェブベースのPOSレジ、顧客管理、タッチパネル注文、タイムカード、売上管理システム「haruレジ」（URL：github.io、以下「本サービス」といいます）の利用条件を定めるものです。
+本規約は、haruレジ（以下「当事業者」といいます）が運営および提供するウェブベースのPOSレジ、顧客管理、タッチパネル注文、タイムカード、売上管理システム「haruレジ」（URL：https://ishiinopasokon8610-afk.github.io/register-harureji/、以下「本サービス」といいます）の利用条件を定めるものです。
 
 本サービスを利用するすべてのユーザー（店舗運営者、店長、店員、従業員、および本サービスにアクセスするすべての者を含み、以下単に「ユーザー」といいます）は、本規約に同意した上で本サービスを利用するものとします。
 
@@ -24007,7 +24014,7 @@ Google Drive、Google翻訳その他、ユーザー自身のアカウントや�
 (4) AI店舗分析：売上・商品・会員などの集計データ（個人情報を含みません）と質問文が、Google Apps Script（中継）を通じてGoogleのGemini APIへ送信されます。通信にともない、IPアドレス等が記録されることがあります。質問文に個人情報を入力しないでください。
 (5) 天気表示（Visual Crossing Weather）：売上分析画面で天気・気温を表示する場合、端末の位置情報（緯度・経度）と日付が、天気データの取得のためにVisual Crossing（weather.visualcrossing.com）へ送信されます。ブラウザの許可が得られず位置情報を取得できない場合は、あらかじめ設定された代替の座標が送信されます。取得した位置情報は、この端末のブラウザ内に保存されます。通信にともない、IPアドレス等が記録されることがあります。
 (6) 画面の部品（ライブラリ、画像、アイコン）：jsDelivr、cdnjs、GitHub等から読み込みます。読み込みの際、IPアドレス等が、それらの提供者に記録されることがあります。
-(7) おすすめ周辺機器のリンク：Amazonアソシエイト等の紹介リンクを含みます。リンク先で購入すると、当事業者に紹介料が入る場合があります。
+(7) おすすめ周辺機器のリンク：Amazonの検索ページへのリンクです。当事業者は紹介料などの収入を受け取りません。
 
 3. 利用目的
 上記の情報は、本サービスの提供、端末間の同期、バックアップ、翻訳、AI店舗分析、天気表示、不具合への対応のために使い、これらに必要な範囲を超えて利用しません。
@@ -25098,9 +25105,23 @@ haruBundle.add("seat-guide-call-system.js", function () {
       cb(!err && committed);
     }, false);
   }
+  // カウンターは1人1席。案内に使う席を返す（足りなければ空）
+  function counterSeats(tk) {
+    var count = parseInt(tk.n, 10) || 1, open = freeList(tk);
+    if (/：一緒がいい/.test(tk.ex || '')) { // 番号が続いている席
+      for (var i = 0; i + count <= open.length; i++) {
+        if (open[i + count - 1] - open[i] === count - 1) return open.slice(i, i + count);
+      }
+      return [];
+    }
+    return open.length >= count ? open.slice(0, count) : [];
+  }
+  function canSeat(tk) {
+    return /：カウンター/.test(tk.ex || '') ? counterSeats(tk).length > 0 : !!findFreeTable(tk);
+  }
   function callTicket(no) {
     if (!tickets[no]) { fail('この受付は、すでにありません'); return; }
-    if (!findFreeTable(tickets[no])) { fail('満席のため、' + no + '番のお客様はまだ呼べません'); return; }
+    if (!canSeat(tickets[no])) { fail('満席のため、' + no + '番のお客様はまだ呼べません'); return; }
     ui.calling = no; ui.msg = ''; ui.result = null;
     setCalling(no);
     say(kana(no) + 'ばん の おきゃくさま、 いらっしゃいますか');
@@ -25109,7 +25130,7 @@ haruBundle.add("seat-guide-call-system.js", function () {
   function callNext(exceptNo) {
     var w = waitingList(exceptNo);
     if (!w.length) { ui.calling = ''; setCalling(null); ui.msg = 'お待ちのお客様はいません'; renderOverlay(); return; }
-    var free = w.filter(function (x) { return findFreeTable(x); })[0];
+    var free = w.filter(function (x) { return canSeat(x); })[0];
     if (!free) { ui.calling = ''; setCalling(null); ui.msg = 'ただいま満席です。空きが出たら呼んでください'; renderOverlay(); return; }
     callTicket(free.no);
   }
@@ -25126,14 +25147,7 @@ haruBundle.add("seat-guide-call-system.js", function () {
     var solo = /：カウンター/.test(tk.ex || ''); // カウンターはいつでも1人1席
     var seats = [];
     if (solo) {
-      var count = parseInt(tk.n, 10) || 1, open = freeList(tk);
-      if (/：一緒がいい/.test(tk.ex || '')) { // 一緒がいい場合は番号が続いている席
-        for (var i = 0; i + count <= open.length; i++) {
-          if (open[i + count - 1] - open[i] === count - 1) { seats = open.slice(i, i + count); break; }
-        }
-      } else if (open.length >= count) {
-        seats = open.slice(0, count);
-      }
+      seats = counterSeats(tk);
       table = seats[0] || 0;
     }
     if (!table) {
@@ -25282,13 +25296,13 @@ haruBundle.add("seat-guide-call-system.js", function () {
     var tk = calling && tickets[calling.no];
     if (!tk) {
       var w = activeList();
-      var first = w.filter(function (x) { return (!x.later || now() - x.later > 180000) && findFreeTable(x); })[0]; // 「後で」にした人は3分あける // 希望の席が空いている人から
+      var first = w.filter(function (x) { return (!x.later || now() - x.later > 180000) && canSeat(x); })[0]; // 「後で」にした人は3分あける // 希望の席が空いている人から
       if (!first || ui.cnt || ui.pw) return;
       ui.wrong = 0; ui.dismissAt = 0; ui.msg = '';
       setCalling(first.no); renderOverlay();
       return;
     }
-    if (!findFreeTable(tk)) { setCalling(null); renderOverlay(); return; } // 呼んでいる間に満席になった
+    if (!canSeat(tk)) { setCalling(null); renderOverlay(); return; } // 呼んでいる間に満席になった
     if (auto.at !== calling.at) { auto.at = calling.at; auto.waited = 0; auto.idle = 0; }
     if (!callPanelShowing()) { // 「新しく受付する」のまま放置されたら、呼び出し画面に戻す
       if (!ui.cnt && !ui.pw && ++auto.idle >= 30) { auto.idle = 0; ui.dismissAt = 0; renderOverlay(); speakCall(); } // 戻る時は声でも呼ぶ
@@ -25665,7 +25679,7 @@ haruBundle.add("seat-guide-call-system.js", function () {
   function callAfterCleaning() {
     ensureAttached();
     if (calling && tickets[calling.no]) return; // すでに呼んでいる時は、そのまま
-    var tk = activeList().filter(function (x) { return findFreeTable(x); })[0];
+    var tk = activeList().filter(function (x) { return canSeat(x); })[0];
     if (!tk) return;
     var at = now();
     calling = { no: String(tk.no), at: at };
@@ -28958,23 +28972,47 @@ html.pos-night-mode body #hu-dine button[aria-pressed="true"] { background:#1b5e
         };
         draw();
     };
-    // タッチパネル上部の店員用ボタン
-    setInterval(function () {
-        var st = typeof touchPanelState !== 'undefined' ? touchPanelState : null;
-        var bar = document.querySelector('#touch-panel-overlay .tp-topbar-actions');
-        var btn = document.getElementById('haru-cancel-open');
-        var show = bar && st && st.table && tpFindTableOrderBarcodes(Number(st.table)).length;
-        if (!show) { if (btn) btn.remove(); return; }
-        if (btn) return;
-        btn = document.createElement('button'); btn.type = 'button'; btn.id = 'haru-cancel-open';
-        btn.textContent = '🗑 注文取消（店員）';
-        btn.style.cssText = 'background:#e65100;color:#fff;border:0;border-radius:8px;padding:8px 12px;font-weight:800';
-        btn.onclick = function () {
-            var n = Number(touchPanelState.table);
-            tpRequestManagerThen(function () { window.haruCancelOrders(n); });
-        };
-        bar.appendChild(btn);
-    }, 700);
+})();
+
+/* ===================== 会員一覧の個人情報は、押すまで隠す ===================== */
+(function () {
+    var st = document.createElement('style');
+    st.textContent = '#customer-mgmt-screen:not(.pi-show) table:has(#customer-tbody){display:none!important}' +
+        '#customer-mgmt-screen.pi-show #pi-safe{display:none}' +
+        '#pi-safe{width:100%;border-collapse:collapse}#pi-safe th,#pi-safe td{border:1px solid #bbb;padding:8px;text-align:left}';
+    (document.head || document.documentElement).appendChild(st);
+    var last = '';
+    function update() {
+        var screen = document.getElementById('customer-mgmt-screen'), body = document.getElementById('customer-tbody');
+        if (!screen || !body) return;
+        var btn = document.getElementById('pi-toggle'), safe = document.getElementById('pi-safe');
+        if (!screen.classList.contains('active')) screen.classList.remove('pi-show'); // 画面を離れたら隠し直す
+        if (!btn) {
+            var table = body.closest('table');
+            btn = document.createElement('button'); btn.type = 'button'; btn.id = 'pi-toggle';
+            btn.style.cssText = 'margin:8px 0;padding:10px 18px;border:0;border-radius:8px;background:#33475f;color:#fff;font-weight:700;cursor:pointer';
+            btn.onclick = function () { screen.classList.toggle('pi-show'); update(); };
+            safe = document.createElement('table'); safe.id = 'pi-safe';
+            table.before(btn, safe);
+        }
+        var label = screen.classList.contains('pi-show') ? '🙈 個人情報を隠す' : '👁 個人情報を表示する';
+        if (btn.textContent !== label) btn.textContent = label;
+        var list = typeof customers !== 'undefined' ? customers : [];
+        var rows = list.map(function (c) { return [String(c.barcode || ''), String(c.name || ''), '¥' + (Number(c.annualPurchase) || 0).toLocaleString()]; });
+        var key = JSON.stringify(rows);
+        if (key === last && safe.rows.length) return;
+        last = key;
+        safe.textContent = '';
+        [['会員バーコード番号', '名前', '年間購入額']].concat(rows).forEach(function (r, i) {
+            var tr = safe.insertRow();
+            r.forEach(function (v) {
+                var cell = document.createElement(i ? 'td' : 'th');
+                cell.textContent = v;
+                tr.appendChild(cell);
+            });
+        });
+    }
+    setInterval(update, 300);
 })();
 
 /* ===================== タッチパネル右上の「お会計済み」 ===================== */
@@ -29039,52 +29077,4 @@ html.pos-night-mode body #hu-dine button[aria-pressed="true"] { background:#1b5e
       document.body.appendChild(o);
     } else if (!count && o) o.remove();
   };
-})();
-
-/* ===================== 会員一覧の名前・年齢・保有ポイントも●で隠す ===================== */
-(function () {
-  function maskName(s) {
-    var label = (s.match(/^\s*(フリガナ|生年月日)\s*[:：]/) || [''])[0];
-    return label + s.slice(label.length).split(/([(（]\s*\d+\s*歳[^)）]*[)）])/).map(function (p, i) {
-      return i % 2 ? p.replace(/\d/g, '●') : p.replace(/[^\s\-]/g, '●');
-    }).join('');
-  }
-  function maskPoint(s) { return s.replace(/\d[\d,]*/g, function (n) { return n.replace(/\d/g, '●'); }); }
-  function maskAll(s) { return s.replace(/[^\s\-()（）未採番]/g, '●'); }
-  function apply(cell, mask, hidden) {
-    if (!cell) return;
-    // PDFボタンは隠す前の文字で会員を探す
-    if (!hidden) delete cell.dataset.piOriginal;
-    else if (cell.textContent.indexOf('●') < 0) cell.dataset.piOriginal = cell.textContent;
-    var walker = document.createTreeWalker(cell, 4), t;
-    while ((t = walker.nextNode())) {
-      var mine = t.piMasked !== undefined && t.nodeValue === t.piMasked;
-      if (hidden && !mine) {
-        var v = mask(t.nodeValue);
-        if (v !== t.nodeValue) { t.piOriginal = t.nodeValue; t.piMasked = v; t.nodeValue = v; }
-      } else if (!hidden && mine) {
-        t.nodeValue = t.piOriginal; t.piMasked = undefined;
-      }
-    }
-  }
-  function setup() {
-    var body = document.getElementById('customer-tbody');
-    if (!body) { setTimeout(setup, 300); return; }
-    function update() {
-      var heads = Array.from(body.closest('table').querySelectorAll('thead th')).map(function (h) { return h.textContent; });
-      var name = heads.findIndex(function (h) { return h.indexOf('お名前') >= 0; });
-      var point = heads.findIndex(function (h) { return h.indexOf('保有ポイント') >= 0; });
-      var ids = ['会員番号', 'バーコード'].map(function (w) { return heads.findIndex(function (h) { return h.trim() === w; }); });
-      Array.from(body.rows).forEach(function (tr) {
-        // 「個人情報を表示」と書かれたボタンがある行は、隠している状態
-        var hidden = Array.from(tr.querySelectorAll('button')).some(function (b) { return b.textContent.indexOf('個人情報を表示') >= 0; });
-        apply(tr.cells[name], maskName, hidden);
-        apply(tr.cells[point], maskPoint, hidden);
-        ids.forEach(function (i) { apply(tr.cells[i], maskAll, hidden); });
-      });
-    }
-    new MutationObserver(update).observe(body, { childList: true, subtree: true, characterData: true });
-    update();
-  }
-  setup();
 })();
