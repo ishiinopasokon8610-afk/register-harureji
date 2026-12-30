@@ -12373,7 +12373,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.137';
+const APP_VERSION = 'v3.0.138';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -12879,6 +12879,11 @@ haruBundle.add("staff-auth-system.js", function () {
         try { if (typeof applyAutoHalfWidth === 'function') applyAutoHalfWidth('haru-staff-auth-input'); } catch (e) {   }
         return m;
     }
+    function haruToFront(el) {
+        const fs = document.fullscreenElement;
+        (fs && fs !== document.documentElement ? fs : document.body).appendChild(el);
+        el.style.setProperty('z-index', '2147483647', 'important');
+    }
     function request(opts) {
         opts = opts || {};
         const m = ensureModal();
@@ -12888,6 +12893,7 @@ haruBundle.add("staff-auth-system.js", function () {
         $('haru-staff-auth-error').style.display = 'none';
         const input = $('haru-staff-auth-input');
         input.value = '';
+        haruToFront(m);
         m.style.display = 'flex';
         setTimeout(() => { try { input.focus(); } catch (e) {   } }, 50);
         say(opts.speak || 'てんいん にんしょう');
@@ -28948,7 +28954,10 @@ html.pos-night-mode body #hu-dine button[aria-pressed="true"] { background:#1b5e
         wrap.style.cssText = 'position:fixed;inset:0;z-index:2147483600;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;padding:12px';
         var box = document.createElement('div');
         box.style.cssText = 'background:#fff;color:#222;border-radius:14px;padding:18px;width:min(520px,100%);max-height:90%;overflow:auto';
-        wrap.appendChild(box); document.body.appendChild(wrap);
+        wrap.appendChild(box);
+        var fs = document.fullscreenElement;
+        (fs && fs !== document.documentElement ? fs : document.body).appendChild(wrap);
+        wrap.style.setProperty('z-index', '2147483647', 'important');
         var BTN = 'border:0;border-radius:8px;color:#fff;font-weight:800;font-size:16px;padding:10px 14px;margin-left:6px;';
         function draw() {
             var orders = tpFindTableOrderBarcodes(n);
@@ -29013,6 +29022,84 @@ html.pos-night-mode body #hu-dine button[aria-pressed="true"] { background:#1b5e
         });
     }
     setInterval(update, 300);
+})();
+
+/* ===================== https:// の文字を自動でリンクにする ===================== */
+(function () {
+    var URL_RE = /https:\/\/[A-Za-z0-9\-._~:\/?#\[\]@!$&'()*+,;=%]+/g;
+    var SKIP = 'a,button,script,style,textarea,input,select,option,label,code,pre,svg,[contenteditable]';
+    function linkify(node) {
+        var text = node.nodeValue, el = node.parentElement;
+        if (!el || text.indexOf('https://') < 0 || el.closest(SKIP)) return;
+        var frag = document.createDocumentFragment(), last = 0, m;
+        URL_RE.lastIndex = 0;
+        while ((m = URL_RE.exec(text))) {
+            var url = m[0].replace(/[.,;:!?)\]']+$/, ''); // 文末の記号はリンクに含めない
+            if (url.length <= 8) continue;
+            var a = document.createElement('a');
+            a.href = url; a.textContent = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+            a.style.cssText = 'color:#1e88e5;text-decoration:underline;word-break:break-all';
+            frag.append(text.slice(last, m.index), a);
+            last = m.index + url.length;
+        }
+        if (!last) return;
+        frag.append(text.slice(last));
+        node.replaceWith(frag);
+    }
+    function scan(root) {
+        if (root.nodeType === 3) return linkify(root);
+        if (root.nodeType !== 1) return;
+        var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), list = [], n;
+        while ((n = walker.nextNode())) { if (n.nodeValue.indexOf('https://') >= 0) list.push(n); }
+        list.forEach(linkify);
+    }
+    function start() {
+        if (!document.body) return setTimeout(start, 300);
+        scan(document.body);
+        new MutationObserver(function (changes) {
+            changes.forEach(function (c) {
+                if (c.type === 'characterData') linkify(c.target);
+                else c.addedNodes.forEach(function (n) { if (n.isConnected) scan(n); });
+            });
+        }).observe(document.body, { childList: true, subtree: true, characterData: true });
+    }
+    start();
+})();
+
+/* ===================== 商品登録の近くに「値段を見る」（Google検索） ===================== */
+(function () {
+    var FIELDS = ['new-prod-name', 'unknown-prod-name-input', 'edit-prod-name-display'];
+    function read(id) {
+        var el = id && document.getElementById(id);
+        return el ? String(el.value || '').trim() : '';
+    }
+    // それぞれの画面で、対象の商品のJANコードを取る
+    function janOf(field) {
+        if (field === 'new-prod-name') return read('new-prod-jan');
+        if (field === 'unknown-prod-name-input') {
+            var m = document.getElementById('unknown-prod-modal');
+            return m ? String(m.dataset.code || '').trim() : '';
+        }
+        var item = typeof editingProdIndex !== 'undefined' && typeof products !== 'undefined' ? products[editingProdIndex] : null;
+        return item ? String(item.jan || '').trim() : '';
+    }
+    function add() {
+        FIELDS.forEach(function (f) {
+            var el = document.getElementById(f);
+            if (!el || document.getElementById('price-search-' + f)) return;
+            var b = document.createElement('button');
+            b.type = 'button'; b.id = 'price-search-' + f; b.textContent = '🔍 値段を見る';
+            b.style.cssText = 'padding:8px 14px;margin:4px;border:0;border-radius:8px;background:#1e88e5;color:#fff;font-weight:700;cursor:pointer;white-space:nowrap';
+            b.onclick = function () {
+                // JANコードがなければ商品名で検索する（編集画面は商品名の入力欄を使う）
+                var word = janOf(f) || read(f === 'edit-prod-name-display' ? 'edit-prod-name-input' : f);
+                if (!word) { alert('JANコードか商品名を入力してください'); return; }
+                window.open('https://www.google.com/search?q=' + encodeURIComponent(word + ' 値段'), '_blank', 'noopener');
+            };
+            el.after(b);
+        });
+    }
+    setInterval(add, 800);
 })();
 
 /* ===================== タッチパネル右上の「お会計済み」 ===================== */
