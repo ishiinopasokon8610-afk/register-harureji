@@ -2841,18 +2841,12 @@ function getCustomerKanaSafe(cust) {
     return `${cust.lastKana || ''} ${cust.firstKana || ''}`.trim();
 }
 function getCustomerRankSafe(cust) {
-    const candidates = ['getMemberRank', 'calculateMemberRank', 'getCustomerRank', 'getMemberRankLabel'];
-    for (const fnName of candidates) {
-        if (typeof window[fnName] === 'function') {
-            try {
-                const result = window[fnName](cust);
-                if (typeof result === 'string') return result;
-                if (result && typeof result.label === 'string') return result.label;
-                if (result && typeof result.name === 'string') return result.name;
-            } catch (e) {   }
-        }
+    // member-rank.js の判定をそのまま使う（画面の会員ランクと同じ）
+    try {
+        return typeof getCustomerRankInfo === 'function' ? getCustomerRankInfo(cust).name : '';
+    } catch (e) {
+        return '';
     }
-    return '';
 }
 function getPointExpiryLabelSafe(cust) {
     if (!cust.pointsUpdatedAt || !cust.points || cust.points <= 0) return '';
@@ -12373,7 +12367,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.140';
+const APP_VERSION = 'v3.0.141';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -29120,45 +29114,24 @@ window.haruTopLayer = function (el) {
     };
 })();
 
-/* ===================== 会員一覧の個人情報は、押すまで隠す ===================== */
+/* ===================== 会員一覧：保有ポイントも押すまで●で隠す ===================== */
 (function () {
-    var st = document.createElement('style');
-    st.textContent = '#customer-mgmt-screen:not(.pi-show) table:has(#customer-tbody){display:none!important}' +
-        '#customer-mgmt-screen.pi-show #pi-safe{display:none}' +
-        '#pi-safe{width:100%;border-collapse:collapse}#pi-safe th,#pi-safe td{border:1px solid #bbb;padding:8px;text-align:left}';
-    (document.head || document.documentElement).appendChild(st);
-    var last = '';
-    function update() {
-        var screen = document.getElementById('customer-mgmt-screen'), body = document.getElementById('customer-tbody');
-        if (!screen || !body) return;
-        var btn = document.getElementById('pi-toggle'), safe = document.getElementById('pi-safe');
-        if (!screen.classList.contains('active')) screen.classList.remove('pi-show'); // 画面を離れたら隠し直す
-        if (!btn) {
-            var table = body.closest('table');
-            btn = document.createElement('button'); btn.type = 'button'; btn.id = 'pi-toggle';
-            btn.style.cssText = 'margin:8px 0;padding:10px 18px;border:0;border-radius:8px;background:#33475f;color:#fff;font-weight:700;cursor:pointer';
-            btn.onclick = function () { screen.classList.toggle('pi-show'); update(); };
-            safe = document.createElement('table'); safe.id = 'pi-safe';
-            table.before(btn, safe);
-        }
-        var label = screen.classList.contains('pi-show') ? '🙈 個人情報を隠す' : '👁 個人情報を表示する';
-        if (btn.textContent !== label) btn.textContent = label;
-        var list = typeof customers !== 'undefined' ? customers : [];
-        var rows = list.map(function (c) { return [String(c.barcode || ''), String(c.name || ''), '¥' + (Number(c.annualPurchase) || 0).toLocaleString()]; });
-        var key = JSON.stringify(rows);
-        if (key === last && safe.rows.length) return;
-        last = key;
-        safe.textContent = '';
-        [['会員バーコード番号', '名前', '年間購入額']].concat(rows).forEach(function (r, i) {
-            var tr = safe.insertRow();
-            r.forEach(function (v) {
-                var cell = document.createElement(i ? 'td' : 'th');
-                cell.textContent = v;
-                tr.appendChild(cell);
+    function mask(body) {
+        Array.prototype.forEach.call(body.rows, function (tr) {
+            var hidden = Array.prototype.some.call(tr.querySelectorAll('button'), function (b) { return b.textContent.indexOf('👁') >= 0; });
+            if (!hidden) return; // 「個人情報を表示」を押した行はそのまま
+            Array.prototype.forEach.call(tr.cells, function (td) {
+                if (/^\s*-?[\d,]+\s*pt/.test(td.textContent)) td.textContent = '●●● pt';
             });
         });
     }
-    setInterval(update, 300);
+    function start() {
+        var body = document.getElementById('customer-tbody');
+        if (!body) return setTimeout(start, 300);
+        new MutationObserver(function () { mask(body); }).observe(body, { childList: true, subtree: true });
+        mask(body);
+    }
+    start();
 })();
 
 /* ===================== https:// の文字を自動でリンクにする ===================== */
