@@ -1077,18 +1077,13 @@ haruBundle.add("zero-total-manager-auth-system.js", function () {
         const original = window.openCheckout;
         window.openCheckout = function (...args) {
             if (isZeroTotalCart()) {
-                if (isManagerOk()) {
-                    return openCheckoutForZeroTotal();
-                }
-                if (typeof playSound === 'function') playSound('error');
-                if (typeof showCustomConfirm === 'function') {
-                    showCustomConfirm(
-                        '合計金額が0円です。0円で会計するには、店長認証が必要です。',
-                        'ごうけい きんがく が ぜろえん です。 ぜろえん で かいけい する に は、 てんちょう にんしょう が ひつよう です。',
-                        () => { if (typeof focusJanInput === 'function') focusJanInput(); },
-                        true
-                    );
-                }
+                // 先に店長ロックをかけて、毎回あらためて店長認証する
+                if (window.haruLockManager) window.haruLockManager();
+                window.haruZeroAuth = function () {
+                    openCheckoutForZeroTotal();
+                    if (window.haruLockManager) window.haruLockManager();
+                };
+                if (typeof requestManagerAuth === 'function') requestManagerAuth('zero-total');
                 return;
             }
             return original.apply(this, args);
@@ -3286,6 +3281,7 @@ async function exportSingleClerkBarcodePdf(clerk) {
         }
         return;
     }
+    if (String(clerk.name || '').indexOf('店長') !== -1 && !(await window.haruManagerOnce('店長のバーコードを出力します'))) return;
     if (!(await ensureJsPdfAndBarcodeReadyForClerk())) return;
     if (typeof playSound === 'function') playSound('click');
     const dataUrl = renderBarcodeDataUrlForClerk(clerk.barcode, { width: 3, height: 100, fontSize: 20 });
@@ -3311,6 +3307,7 @@ async function exportAllClerkBarcodesPdf() {
         }
         return;
     }
+    if (targets.some(c => String(c.name || '').indexOf('店長') !== -1) && !(await window.haruManagerOnce('店長のバーコードを含めて出力します'))) return;
     if (typeof playSound === 'function') playSound('click');
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
@@ -12367,7 +12364,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.142';
+const APP_VERSION = 'v3.0.143';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -18290,6 +18287,7 @@ function closeBusiness() {
     }
     pendingCloseBusinessDiff = diff;
     if (typeof requestManagerAuth === 'function') {
+        if (window.haruLockManager) window.haruLockManager(); // 先にロックして、毎回認証する
         if (typeof speak === 'function') speak("かふそく が あり ます。 てんちょう にんしょう を おこなっ て ください");
         requestManagerAuth('close-business-with-diff');
     } else {
@@ -21973,14 +21971,14 @@ function tpShowForceCheckoutMenu(num) {
         b.addEventListener('click', () => { wrap.remove(); onClick(); });
         box.appendChild(b);
     }
-    addBtn('💰 会計する（店長認証）', '#2e7d32', () => tpStartForceCheckout(num));
+    addBtn('💰 会計する（店員認証）', '#2e7d32', () => tpStartForceCheckout(num));
     let isOccupied = false;
     try { isOccupied = !!(typeof getOccupiedTouchPanelTables === 'function' && getOccupiedTouchPanelTables().has(num)); } catch (e) {   }
     const isStaffMode = (typeof touchPanelState !== 'undefined' && touchPanelState.mode === 'staff');
     if (isOccupied && isStaffMode && typeof selectTouchPanelTable === 'function') {
         addBtn('🍽️ このテーブルに入る（店員用）', '#1565c0', () => selectTouchPanelTable(num, true));
     }
-    addBtn('🔄 データをリセットだけする（店長認証）', '#c62828', () => {
+    addBtn('🔄 データをリセットだけする（店員認証）', '#c62828', () => {
         tpRequestManagerThen(() => {
             if (typeof tpOriginalConfirmResetTouchPanelTable === 'function') tpOriginalConfirmResetTouchPanelTable(num);
         });
@@ -25259,39 +25257,7 @@ haruBundle.add("seat-guide-call-system.js", function () {
   }
   // 自動案内中は、店長バーコードを読まないと閉じられない
   function askManager() {
-    if ($('sg-auth')) return;
-    var d = document.createElement('div');
-    d.id = 'sg-auth';
-    d.style.cssText = 'position:fixed;inset:0;z-index:2147483150;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center';
-    d.innerHTML = '<div style="background:#fff;color:#222;border-radius:16px;padding:24px;text-align:center;width:min(360px,90vw)">' +
-      '<div style="font-size:20px;font-weight:900">🔑 店長認証</div><p>店長バーコードを読み取ってください</p>' +
-      '<input type="text" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" style="-webkit-text-security:disc;width:100%;padding:10px;font-size:20px;box-sizing:border-box">' +
-      '<div class="m" style="color:#c62828;min-height:22px;margin:6px 0"></div>' +
-      '<button type="button" class="ok" style="padding:8px 24px;margin-right:12px;background:#2e7d32;color:#fff;border:0;border-radius:8px;font-weight:bold">認証して開く</button>' +
-      '<button type="button" class="ng" style="padding:8px 24px">戻る</button></div>';
-    document.body.appendChild(d);
-    var input = d.querySelector('input');
-    var back = setTimeout(function () { d.remove(); }, 30000);
-    function end() { clearTimeout(back); d.remove(); }
-    d.querySelector('.ng').onclick = end;
-    var busy = false;
-    function auth() {
-      if (busy) return;
-      busy = true;
-      window.haruCheckManagerCode(input.value).then(function (ok) {
-        busy = false;
-        if (!d.isConnected) return; // 「戻る」で閉じたあとは何もしない
-        if (!ok) { input.value = ''; d.querySelector('.m').textContent = '認証できませんでした'; input.focus(); return; }
-        end(); auto.on = false; setLock(''); closeOverlay();
-      });
-    }
-    d.querySelector('.ok').onclick = function () { auth(); if ($('sg-auth')) input.focus(); };
-    input.onkeydown = function (ev) {
-      if (ev.key !== 'Enter') return;
-      ev.preventDefault(); ev.stopPropagation();
-      auth();
-    };
-    input.focus();
+    window.haruStaffAuth.request({ desc: '自動案内を終了するには、担当者のバーコードを読み取ってください。', onSuccess: function () { auto.on = false; setLock(''); closeOverlay(); } });
   }
   // 受付画面を開いている端末が、1秒ごとに空席を見て次のお客様を呼ぶ
   setInterval(function () {
@@ -25577,7 +25543,7 @@ haruBundle.add("seat-guide-call-system.js", function () {
       '<div id="sg-list" style="margin-top:10px;font-size:14px"></div>';
     var go = document.createElement('button');
     go.type = 'button';
-    go.textContent = '🤖 自動案内モードを開始（終了は店長認証）';
+    go.textContent = '🤖 自動案内モードを開始（終了は店員認証）';
     go.style.cssText = 'background:#2e7d32;color:#fff;padding:10px 16px;border:none;border-radius:6px;font-weight:700;cursor:pointer';
     go.onclick = function () {
       if (!managerCodes().length) { go.textContent = '店長のバーコードを担当者管理で登録してから押してください'; return; }
@@ -26301,7 +26267,7 @@ haruBundle.add("ticket-machine-system.js", function () {
         r.id = 'ticket-machine-root';
         r.innerHTML = '<div class="tm-top"><div class="tm-title">ご注文受付</div><button type="button" class="notranslate" translate="no" onclick="openLanguageMenu()" style="flex:0 0 auto;margin-left:auto;background:rgba(255,255,255,.18);color:#fff;border:0;border-radius:8px;padding:8px 12px;font-size:14px;font-weight:700;cursor:pointer">🌐 Language</button><ol class="tm-steps" id="tm-steps"></ol></div>' +
             '<div id="tm-view" style="flex:1;min-height:0;display:flex;flex-direction:column"></div>' +
-            '<button type="button" class="tm-lock" title="戻る（店長認証）">🔒</button>';
+            '<button type="button" class="tm-lock" title="戻る（店員認証）">🔒</button>';
         document.body.appendChild(r);
         r.querySelector('.tm-lock').addEventListener('click', requestExit);
         const touched = () => { lastTouch = Date.now(); fullscreen(); };
@@ -26497,7 +26463,7 @@ haruBundle.add("ticket-machine-system.js", function () {
     window.addEventListener('keydown', e => {
         if (!isOn()) return;
         const t = e.target;
-        if (t instanceof Element && t.closest('#ticket-machine-root, #manager-auth-modal')) return;
+        if (t instanceof Element && t.closest('#ticket-machine-root, #manager-auth-modal, #haru-staff-auth-modal')) return;
         e.preventDefault(); e.stopImmediatePropagation();
     }, true);
     function ensureBlock() {
@@ -26510,7 +26476,7 @@ haruBundle.add("ticket-machine-system.js", function () {
         b.innerHTML = '<h3 class="migration-title" style="color:#12263f">🎫 券売機</h3>' +
             '<p class="migration-desc">この端末を、お客様が商品を選んで注文する画面にします。お支払いはレジで、お客様の4桁の番号を入力します。<br>' +
             '始めるときに店長ロックがかかり、全画面になります。全画面は ESC を長押ししないと解除されません（Chrome / Edge）。解除されても、画面にタッチすると全画面に戻ります。<br>' +
-            '券売機をやめるときは、左下の🔒から店長認証をしてください。</p>' +
+            '券売機をやめるときは、左下の🔒から店員認証をしてください。</p>' +
             '<button type="button" id="tm-start-btn" style="padding:12px 20px;border:none;border-radius:6px;background:#12263f;color:#fff;font-weight:bold;cursor:pointer;font-size:15px">🎫 券売機を始める（お客様に見せる）</button>';
         scr.appendChild(b);
         b.querySelector('#tm-start-btn').addEventListener('click', () => { sound('click'); start(); });
@@ -28123,35 +28089,7 @@ window.addEventListener('load', () => {
     }
     // 削除（注文取消・退出）は、毎回あらためて店長バーコードを読まないと進めない
     function askManagerForDelete(ok) {
-        if ($('tp-del-auth')) return;
-        var codes = [];
-        try { codes = window.haruManagerClerks().map(function (c) { return String(c.barcode); }); } catch (e) {}
-        var d = box('tp-del-auth', 2147483550, '<div style="font-size:28px">🔑 店長認証</div>' +
-            '<div>' + (codes.length ? '店長バーコードを読み取ってください' : '店長のバーコードを担当者管理で登録してください') + '</div>' +
-            '<input type="text" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" style="-webkit-text-security:disc;font-size:24px;padding:10px;width:min(320px,80vw)">' +
-            '<div class="m" style="color:#c62828;min-height:24px"></div><button type="button" class="ok" style="font-size:20px;padding:10px 32px;margin-right:12px;background:#2e7d32;color:#fff;border:0;border-radius:8px">認証して開く</button>' +
-            '<button type="button" class="ng" style="font-size:20px;padding:10px 32px">戻る</button>');
-        var input = d.querySelector('input');
-        d.querySelector('.ng').onclick = function () { d.remove(); };
-        var busy = false;
-        function auth() {
-            if (busy) return;
-            busy = true;
-            window.haruCheckManagerCode(input.value).then(function (passed) {
-                busy = false;
-                if (!d.isConnected) return;
-                if (!passed) { input.value = ''; d.querySelector('.m').textContent = '認証できませんでした'; input.focus(); return; }
-                d.remove(); ok();
-            });
-        }
-        d.querySelector('.ok').onclick = function () { auth(); if ($('tp-del-auth')) input.focus(); };
-        input.onkeydown = function (ev) {
-            ev.stopPropagation();
-            if (ev.key !== 'Enter') return;
-            ev.preventDefault();
-            auth();
-        };
-        input.focus();
+        window.haruStaffAuth.request({ desc: '注文の取り消し・退出をするには、担当者のバーコードを読み取ってください。', onSuccess: function () { ok(); } });
     }
     function guardDelete() {
         var o = window.openTouchPanelKioskExitConfirm;
@@ -29221,6 +29159,11 @@ window.haruTopLayer = function (el) {
     if (open && st && st.mode === 'customer' && st.table) localStorage.setItem(KEY, String(st.table));
     var n = Number(localStorage.getItem(KEY)) || 0, e = panel(n);
     var badge = document.getElementById('tp-paid-badge');
+    if (open && e.paid && document.getElementById('tp-party-grid')) { // 人数選択画面に戻ったら消す
+      if (window.haruPanels) window.haruPanels.set(n, { paid: 0 });
+      if (badge) badge.remove();
+      return;
+    }
     if (!open || !st || st.mode !== 'customer' || Number(st.table) !== n || !e.paid || e.people) { if (badge) badge.remove(); return; }
     if (badge && badge.textContent.indexOf('テーブル' + n + ' ') >= 0) return;
         if (badge) badge.remove();
@@ -29465,10 +29408,27 @@ window.haruTopLayer = function (el) {
         return access.apply(this, arguments);
       };
     }
+    window.haruLockManager = lockSilently;
+    if (typeof window.openManagerAuthTarget === 'function') {
+      var openTarget = window.openManagerAuthTarget;
+      window.openManagerAuthTarget = function (target) {
+        if (target === 'zero-total') { var cb = window.haruZeroAuth; window.haruZeroAuth = null; if (cb) cb(); return; }
+        return openTarget.apply(this, arguments);
+      };
+    }
     if (typeof window.requestManagerAuth === 'function') {
       var request = window.requestManagerAuth;
       window.requestManagerAuth = function (target) {
         if (target === 'product') { window.showScreen('product-screen'); return; }
+        // 毎日の営業で使うものは、店員の認証で進める
+        var daily = {
+          'tp-force-checkout': 'テーブルの会計・リセットをするには、担当者のバーコードを読み取ってください。',
+          'ticket-machine-exit': '券売機を終了するには、担当者のバーコードを読み取ってください。'
+        };
+        if (daily[target] && window.haruStaffAuth) {
+          window.haruStaffAuth.request({ desc: daily[target], onSuccess: function () { window.openManagerAuthTarget(target); } });
+          return;
+        }
         return request.apply(this, arguments);
       };
     }
@@ -29828,7 +29788,45 @@ window.haruTopLayer = function (el) {
     }
   });
 
+  /* ---------- 店長のバーコードは一覧で伏せる ---------- */
+  window.haruManagerOnce = function (title) {
+    return new Promise(function (resolve) {
+      askManager(title, function () { resolve(true); });
+    });
+  };
+  function maskManagerCode() {
+    var body = $('clerk-tbody');
+    if (!body) return;
+    var codes = [];
+    try { codes = window.haruManagerClerks().map(function (c) { return String(c.barcode); }); } catch (e) {}
+    body.querySelectorAll('td').forEach(function (td) {
+      var code = td.textContent.trim();
+      if (td.querySelector('.haru-mask') || codes.indexOf(code) === -1) return;
+      // 本当の番号は隠して残す（PDFボタンなどがこの欄の文字で担当者を探すため）
+      var real = document.createElement('span'); real.textContent = code; real.style.display = 'none';
+      var btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'haru-mask';
+      btn.onclick = function () {
+        askManager('店長のバーコード番号を表示します', function () {
+          btn.style.display = 'none'; real.style.display = '';
+          setTimeout(function () { btn.style.display = ''; real.style.display = 'none'; }, 10000);
+        });
+      };
+      td.textContent = ''; td.appendChild(real); td.appendChild(btn);
+    });
+  }
+  function watchClerkList() {
+    var body = $('clerk-tbody');
+    if (!body) { setTimeout(watchClerkList, 500); return; }
+    var st = document.createElement('style');
+    st.textContent = '.haru-mask::before{content:"●●●● 認証で表示"}.haru-mask{padding:6px 10px;border:1px solid #888;border-radius:6px;background:#f4f4f4;color:#222;cursor:pointer;white-space:nowrap}';
+    document.head.appendChild(st);
+    new MutationObserver(maskManagerCode).observe(body, { childList: true, subtree: true });
+    maskManagerCode();
+  }
+
   function start() {
+    watchClerkList();
     hookSharedSync();
     reloadLock();
     watchPayLock();
@@ -29840,4 +29838,29 @@ window.haruTopLayer = function (el) {
   document.addEventListener('DOMContentLoaded', start);
   // ほかの仕組みが関数を用意し終わってから差し込む
   window.addEventListener('load', function () { hookPoints(); hookPay(); hookAccess(); hookAddClerk(); hookPermissionVoice(); });
+})();
+
+/* ===================== タッチパネル人数選択の左下ロックマーク ===================== */
+(function () {
+  // 終了は、いつもの「タッチパネル終了」と同じ流れ（店員認証あり）
+  function exitPanel() {
+    if (typeof window.openTouchPanelKioskExitConfirm === 'function') { window.openTouchPanelKioskExitConfirm(); return; }
+    if (window.haruStaffAuth) window.haruStaffAuth.request({
+      desc: 'タッチパネルを終了するには、担当者のバーコードを読み取ってください。',
+      onSuccess: function () { if (typeof window.closeTouchPanel === 'function') window.closeTouchPanel(); }
+    });
+  }
+  setInterval(function () {
+    var show = !!document.getElementById('tp-party-grid') && !!document.getElementById('touch-panel-overlay') && !window.haruBill;
+    var btn = document.getElementById('tp-party-lock');
+    if (!show) { if (btn) btn.remove(); return; }
+    if (btn) return;
+    btn = document.createElement('button');
+    btn.id = 'tp-party-lock'; btn.type = 'button'; btn.textContent = '🔒';
+    btn.title = 'タッチパネルを終了（店員認証）';
+    btn.setAttribute('aria-label', btn.title);
+    btn.style.cssText = 'position:fixed;left:12px;bottom:calc(12px + env(safe-area-inset-bottom, 0px));z-index:2147483501;width:56px;height:56px;border-radius:50%;border:2px solid #fff;background:rgba(0,0,0,.55);color:#fff;font-size:26px;cursor:pointer';
+    btn.onclick = exitPanel;
+    document.body.appendChild(btn);
+  }, 400);
 })();
