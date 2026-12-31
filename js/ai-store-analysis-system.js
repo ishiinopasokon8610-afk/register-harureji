@@ -6,6 +6,16 @@ const APP_SECRET_TOKEN = "haru-pos-2026";
 
 const AI_ANALYSIS_TEMPLATES = [
   {
+    label: '🆚 会員と非会員の比較',
+    prompt: '直近30日間の追加分析データから、会員と非会員の違いと、会員を増やす施策を簡潔に提案してください。',
+    periods: ['month']
+  },
+  {
+    label: '🤝 一緒に買われる商品',
+    prompt: '直近30日間の「よく一緒に買われる商品」から、セット販売や陳列の案を簡潔に提案してください。回数が少ない場合は、参考程度であることも伝えてください。',
+    periods: ['month']
+  },
+  {
     label: '📅 本日/週間/月間 比較',
     prompt: '本日・直近7日間・直近30日間の「取引件数」「売上合計」「人気商品」「曜日の傾向」を比較し、期間ごとの変化と気づきを箇条書きで簡潔にまとめてください。',
     periods: ['today', 'week', 'month']
@@ -104,7 +114,7 @@ function inferPeriodsFromQuestion(text) {
   const periods = [];
   if (/今日|本日|時間帯|さっき|いま|現在|午前|午後|夕方|夜/.test(q)) periods.push('today');
   if (/今週|週間|7日|先週|比較/.test(q)) periods.push('week');
-  if (/今月|月間|30日|先月|全体|性別|男性|女性|年齢|年代|傾向|売れ筋|不振|客単価|リピーター|曜日|品揃え|売上/.test(q)) periods.push('month');
+  if (/今月|月間|30日|先月|全体|性別|男性|女性|年齢|年代|傾向|売れ筋|不振|客単価|リピーター|曜日|品揃え|売上|非会員|一緒|併買|来店|価格帯|分布|平日|土日|売れていない|値引|ポイント/.test(q)) periods.push('month');
   if (/会員|ランク/.test(q) && periods.length === 0) return [];
   return periods.length > 0 ? periods : ['month'];
 }
@@ -171,7 +181,8 @@ function summarizeHistoryPeriod(list, allProducts) {
     曜日別取引件数: dowSummary,
     時間帯別取引件数: activeHours || '取引なし',
     性別内訳: summarizeByCustomerType(list, typeof getGenderLabelForItem === 'function' ? getGenderLabelForItem : null),
-    年齢層内訳: summarizeByCustomerType(list, typeof getAgeBracketLabelForItem === 'function' ? getAgeBracketLabelForItem : null)
+    年齢層内訳: summarizeByCustomerType(list, typeof getAgeBracketLabelForItem === 'function' ? getAgeBracketLabelForItem : null),
+    追加分析: typeof haruExtraStats === 'function' ? haruExtraStats(list) : '未読み込み'
   };
 }
 

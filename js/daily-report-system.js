@@ -724,7 +724,7 @@
         let book = null;
         try { book = xlsxBlob(r); } catch (e) { console.warn('Excelの作成に失敗しました:', e); }
         if (book) files.push({ path: base + '日報_' + r.date + '.xlsx', blob: book });
-        else files.push({ path: base + '日報_' + r.date + '.csv', blob: new Blob(['\ufeff' + csvText(r, 'all')], { type: 'text/csv;charset=utf-8' }) });
+        files.push({ path: base + '日報_' + r.date + '.csv', blob: new Blob(['\ufeff' + csvText(r, 'all')], { type: 'text/csv;charset=utf-8' }) });
         for (const w of Object.keys(RECEIPTS)) {
             try {
                 const c = await renderPng(r, w);

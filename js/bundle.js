@@ -12365,7 +12365,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.145';
+const APP_VERSION = 'v3.0.146';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -30036,52 +30036,6 @@ window.haruTopLayer = function (el) {
   document.addEventListener('DOMContentLoaded', start);
 })();
 
-/* ===================== スマホの商品管理：ページを切り替えても高さが変わらないようにする ===================== */
-(function () {
-  var timer = null;
-
-  function fit() {
-    var body = document.getElementById('product-tbody');
-    if (!body) return;
-    if (!window.matchMedia('(max-width:640px)').matches || typeof PAGINATION_PAGE_SIZE === 'undefined') {
-      body.style.minHeight = '';
-      return;
-    }
-    if (!body.offsetWidth) return; // 画面が表示されていない時は測れない
-    var rows = Array.prototype.filter.call(body.children, function (tr) {
-      return !tr.querySelector('td[colspan]');
-    });
-    if (rows.length <= PAGINATION_PAGE_SIZE) { body.style.minHeight = ''; return; }
-    var shown = rows.map(function (tr) { return tr.style.display; });
-    var y = window.scrollY;
-    body.style.minHeight = '';
-    rows.forEach(function (tr) { tr.style.display = ''; }); // 一旦全部出して測る（画面には描かれない）
-    var max = 0, sum = 0;
-    rows.forEach(function (tr, i) {
-      var st = getComputedStyle(tr);
-      sum += tr.getBoundingClientRect().height + parseFloat(st.marginTop) + parseFloat(st.marginBottom);
-      if ((i + 1) % PAGINATION_PAGE_SIZE === 0 || i === rows.length - 1) { max = Math.max(max, sum); sum = 0; }
-    });
-    rows.forEach(function (tr, i) { tr.style.display = shown[i]; });
-    body.style.minHeight = Math.ceil(max) + 'px'; // 一番長いページに合わせる
-    window.scrollTo(window.scrollX, y);
-  }
-  function later() {
-    clearTimeout(timer);
-    timer = setTimeout(fit, 350); // 表の作り直しや写真の読み込みが落ち着いてから
-  }
-  window.addEventListener('load', function () {
-    var body = document.getElementById('product-tbody');
-    var screen = document.getElementById('product-screen');
-    if (!body || !screen) return;
-    new MutationObserver(later).observe(body, { childList: true });
-    new MutationObserver(later).observe(screen, { attributes: true, attributeFilter: ['class'] });
-    body.addEventListener('load', later, true);
-    window.addEventListener('resize', later);
-    later();
-  });
-})();
-
 /* ===================== タイムカード：24時間営業（日付をまたぐ勤務・1日2回の勤務） ===================== */
 var HARU_MAX_SHIFT_HOURS = 20; // 出勤からこれを超えたら、退勤忘れとして新しい勤務にする
 
@@ -30138,3 +30092,258 @@ function haruOverMinutes(rec, minutes, limit) {
   });
   return Math.max(0, before + minutes - limit) - Math.max(0, before - limit);
 }
+
+/* ===================== クレジットで1万5000円以上の時の注意（店員側・客用画面） ===================== */
+(function () {
+  var LIMIT = 15000; // この金額以上で表示
+  var TEXT = '1万5000円以上のお会計の場合はタッチ決済ができないことがあります。（暗証番号が必要な可能性があります）';
+  var lastPayment = null;
+
+  function active(id) {
+    var el = document.getElementById(id);
+    return !!el && el.classList.contains('active');
+  }
+  function check() {
+    var pay = typeof selectedPayment !== 'undefined' ? String(selectedPayment) : '';
+    var amount = (typeof billingAmount !== 'undefined' && Number(billingAmount)) ||
+      (typeof currentTotal !== 'undefined' && Number(currentTotal)) || 0;
+    var onCustomer = active('customer-screen');
+    var onRegister = active('register-screen');
+
+    // 支払方法が変わったら、客用画面にもすぐ知らせる
+    if (onRegister && lastPayment !== null && pay !== lastPayment && typeof broadcastState === 'function') broadcastState();
+    lastPayment = pay;
+
+    var show = (onCustomer || onRegister) && /クレジット/.test(pay) && amount >= LIMIT &&
+      typeof cart !== 'undefined' && cart.length > 0;
+    var box = document.getElementById('haru-credit-notice');
+    if (!show) { if (box) box.style.display = 'none'; return; }
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'haru-credit-notice';
+      box.textContent = TEXT;
+      box.style.cssText = 'position:fixed;left:8px;right:8px;margin:0 auto;max-width:640px;z-index:2147483000;' +
+        'box-sizing:border-box;padding:10px 14px;border-radius:8px;border:2px solid #f57c00;background:#fff8e1;' +
+        'color:#bf360c;font-weight:700;font-size:15px;line-height:1.5;text-align:center;pointer-events:none';
+      document.body.appendChild(box);
+    }
+    // 客用画面は合計金額の上、店員側は画面の上に出す
+    box.style.top = onCustomer ? 'auto' : 'calc(env(safe-area-inset-top, 0px) + 8px)';
+    box.style.bottom = onCustomer ? 'calc(var(--customer-total-height, 110px) + 12px)' : 'auto';
+    box.style.display = 'block';
+  }
+  setInterval(check, 300);
+})();
+
+/* ===================== 売上分析の追加項目 ===================== */
+(function () {
+  var W = ['日', '月', '火', '水', '木', '金', '土'];
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function yen(n) { return '¥' + Math.round(n).toLocaleString(); }
+  function when(i) { return new Date(i.dateISO || i.date); }
+  function add(map, key, v) { map[key] = (map[key] || 0) + v; }
+  function lines(i) {
+    return (i.cartSnapshot || []).filter(function (l) { return l && l.name && l.price >= 0 && l.genre !== '値引き/その他'; });
+  }
+  function sum(list) { return list.reduce(function (a, i) { return a + (Number(i.total) || 0); }, 0); }
+
+  // ひとつ前の期間（同じ時刻まで）の会計
+  function previous(period) {
+    var r = getAnalyticsDateRange(period), s = new Date(r.start), e = new Date(r.end);
+    if (period === 'month') {
+      var last = new Date(e.getFullYear(), e.getMonth(), 0).getDate();
+      s.setMonth(s.getMonth() - 1);
+      e = new Date(s.getFullYear(), s.getMonth(), Math.min(e.getDate(), last), e.getHours(), e.getMinutes(), e.getSeconds());
+    } else {
+      var days = period === 'week' ? 7 : 1;
+      s.setDate(s.getDate() - days);
+      e.setDate(e.getDate() - days);
+    }
+    return JSON.parse(localStorage.getItem('pos_history') || '[]').filter(function (i) {
+      var t = when(i).getTime();
+      return t >= s.getTime() && t <= e.getTime();
+    });
+  }
+  function diff(now, before) {
+    if (!before) return '前の期間のデータなし';
+    var p = Math.round((now - before) / before * 100);
+    return '前の期間より ' + (p >= 0 ? '▲ +' : '▼ ') + p + '%';
+  }
+  function card(title, body) {
+    return '<div class="analytics-card"><div class="analytics-card-title">' + title + '</div>' + body + '</div>';
+  }
+  function bars(title, rows, format) {
+    if (!rows.length) return '';
+    var max = Math.max.apply(null, rows.map(function (r) { return r[1]; }).concat(1));
+    return card(title, rows.map(function (r) {
+      return '<div style="margin-top:8px;font-size:13px;text-align:left">' +
+        '<div style="display:flex;justify-content:space-between;gap:8px"><span>' + esc(r[0]) + '</span><b>' + format(r[1]) + '</b></div>' +
+        '<div style="height:8px;border-radius:4px;background:rgba(128,128,128,.25)"><div style="height:8px;border-radius:4px;background:#43a047;width:' +
+        Math.max(0, r[1] / max * 100) + '%"></div></div></div>';
+    }).join(''));
+  }
+  function ranking(map, n) {
+    return Object.keys(map).map(function (k) { return [k, map[k]]; }).sort(function (a, b) { return b[1] - a[1]; }).slice(0, n);
+  }
+
+  function extra() {
+    var box = document.getElementById('analytics-content');
+    var list = box && getFilteredHistoryForAnalytics(currentAnalyticsPeriod);
+    if (!list || !list.length) return;
+    var old = document.getElementById('haru-analytics-extra');
+    if (old) old.remove();
+
+    var hour = {}, week = {}, pay = {}, genre = {}, product = {}, clerk = {}, age = {}, items = 0;
+    list.forEach(function (i) {
+      var t = when(i), total = Number(i.total) || 0;
+      add(hour, t.getHours(), total);
+      add(week, t.getDay(), total);
+      add(pay, i.payment || i.payMethod || '現金', total);
+      var c = i.clerkName || (i.clerk && i.clerk.name) || (typeof i.clerk === 'string' && i.clerk);
+      if (c) add(clerk, c, total);
+      var a = typeof getAgeBracketLabelForItem === 'function' && getAgeBracketLabelForItem(i);
+      lines(i).forEach(function (l) {
+        var q = Number(l.qty) || 1;
+        items += q;
+        add(genre, l.genre || '分類なし', l.price * q);
+        add(product, l.name, l.price * q);
+        if (a) add(age[a] = age[a] || {}, l.name, q);
+      });
+    });
+
+    var prev = previous(currentAnalyticsPeriod), total = sum(list);
+    function stat(title, value, sub) {
+      return card(title, '<div class="analytics-card-main">' + value + '</div><div class="analytics-card-sub">' + sub + '</div>');
+    }
+    var html = stat('💰 売上合計', yen(total), diff(total, sum(prev))) +
+      stat('🧾 お会計の件数', list.length.toLocaleString() + '件', diff(list.length, prev.length)) +
+      stat('🛒 客単価', yen(total / list.length), diff(total / list.length, prev.length ? sum(prev) / prev.length : 0)) +
+      stat('📦 1会計あたりの点数', (items / list.length).toFixed(1) + '点', '合計 ' + items.toLocaleString() + '点') +
+      bars('⏰ 時間帯別の売上', Object.keys(hour).sort(function (a, b) { return a - b; }).map(function (h) { return [h + '時台', hour[h]]; }), yen);
+    if (currentAnalyticsPeriod !== 'day') {
+      html += bars('🗓 曜日別の売上（合計）', Object.keys(week).sort().map(function (d) { return [W[d] + '曜日', week[d]]; }), yen);
+    }
+    html += bars('💴 商品の売上金額 TOP10', ranking(product, 10), yen) +
+      bars('🏷 分類別の売上', ranking(genre, 10), yen) +
+      bars('💳 支払方法別の売上', ranking(pay, 10), yen) +
+      bars('🙋 担当者別の売上', ranking(clerk, 10), yen);
+    var ages = Object.keys(age).sort();
+    if (ages.length) {
+      html += card('🎯 年齢層ごとの人気商品', ages.map(function (a) {
+        return '<div style="margin-top:8px;font-size:13px;text-align:left"><b>' + esc(a) + '</b>：' +
+          ranking(age[a], 3).map(function (r) { return esc(r[0]) + '（' + r[1] + '個）'; }).join('、') + '</div>';
+      }).join(''));
+    }
+    var wrap = document.createElement('div');
+    wrap.id = 'haru-analytics-extra';
+    wrap.style.cssText = 'display:flex;flex-direction:column;gap:12px;width:100%;grid-column:1/-1;flex-basis:100%';
+    wrap.innerHTML = html;
+    box.appendChild(wrap);
+  }
+
+  function hook() {
+    if (typeof window.renderAnalytics !== 'function') { setTimeout(hook, 300); return; }
+    var original = window.renderAnalytics;
+    window.renderAnalytics = function () {
+      var result = original.apply(this, arguments);
+      try { extra(); } catch (e) { console.warn('[売上分析の追加] 失敗:', e); }
+      return result;
+    };
+    var screen = document.getElementById('analytics-screen');
+    if (screen && screen.classList.contains('active')) window.renderAnalytics();
+  }
+  if (document.readyState === 'complete') hook();
+  else window.addEventListener('load', hook);
+})();
+
+/* ===================== 売上分析の追加8項目（AI分析でも使う） ===================== */
+function haruExtraStats(list) {
+  var num = function (v) { return Number(v) || 0; };
+  var yen = function (n) { return '¥' + Math.round(n).toLocaleString(); };
+  var pct = function (a, b) { return b ? Math.round(a / b * 100) + '%' : '0%'; };
+  var group = function () { return { n: 0, total: 0, items: 0 }; };
+  var member = group(), guest = group(), weekday = group(), weekend = group();
+  var pairs = {}, visits = {}, sold = {}, disc = { n: 0, total: 0 }, point = { earned: 0, used: 0, n: 0 };
+  var ranges = [['〜499円', 500], ['500〜999円', 1000], ['1,000〜2,999円', 3000], ['3,000〜4,999円', 5000], ['5,000円〜', Infinity]];
+  var rangeCount = [0, 0, 0, 0, 0];
+
+  list.forEach(function (rec) {
+    var all = (rec.cartSnapshot || []).filter(Boolean), total = num(rec.total), names = {}, qty = 0, off = 0;
+    all.forEach(function (l) {
+      var q = num(l.qty) || 1;
+      if (num(l.price) < 0) { off += -num(l.price) * q; return; }
+      if (!l.name || l.genre === '値引き/その他') return;
+      names[l.name] = true; sold[l.name] = true; qty += q;
+    });
+    var d = new Date(rec.dateISO || rec.date).getDay();
+    [rec.customerBarcode ? member : guest, d === 0 || d === 6 ? weekend : weekday].forEach(function (g) {
+      g.n++; g.total += total; g.items += qty;
+    });
+    var keys = Object.keys(names).sort();
+    for (var i = 0; i < keys.length; i++) {
+      for (var j = i + 1; j < keys.length; j++) {
+        var k = keys[i] + ' ＋ ' + keys[j];
+        pairs[k] = (pairs[k] || 0) + 1;
+      }
+    }
+    if (rec.customerBarcode) visits[rec.customerBarcode] = (visits[rec.customerBarcode] || 0) + 1;
+    for (var r = 0; r < ranges.length; r++) { if (total < ranges[r][1]) { rangeCount[r]++; break; } }
+    if (off) { disc.n++; disc.total += off; }
+    point.earned += num(rec.pointsEarned); point.used += num(rec.pointsUsed);
+    if (num(rec.pointsUsed)) point.n++;
+  });
+
+  var describe = function (g) {
+    return g.n ? g.n + '件・' + yen(g.total) + '・客単価' + yen(g.total / g.n) + '・平均' + (g.items / g.n).toFixed(1) + '点' : 'なし';
+  };
+  var people = Object.keys(visits), repeat = people.filter(function (k) { return visits[k] >= 2; }).length;
+  var top = Object.keys(pairs).sort(function (a, b) { return pairs[b] - pairs[a]; }).slice(0, 5);
+  var products = [];
+  try { products = JSON.parse(localStorage.getItem('pos_products') || '[]'); } catch (e) {}
+  var unsold = (Array.isArray(products) ? products : Object.values(products))
+    .filter(function (p) { return p && p.name && !p.archived && !sold[p.name]; })
+    .map(function (p) { return p.name; });
+
+  return {
+    '👥 会員と非会員の比較': [['会員', describe(member)], ['非会員', describe(guest)], ['会員の会計の割合', pct(member.n, list.length)]],
+    '🤝 よく一緒に買われる商品': top.length ? top.map(function (k) { return [k, pairs[k] + '回']; }) : [['組み合わせ', 'まだなし']],
+    '🔁 会員の来店回数': [['来店した会員', people.length + '人'], ['2回以上来た会員', repeat + '人（' + pct(repeat, people.length) + '）']],
+    '💵 会計金額の分布': ranges.map(function (r, i) { return [r[0], rangeCount[i] + '件（' + pct(rangeCount[i], list.length) + '）']; }),
+    '📆 平日と土日の比較': [['平日', describe(weekday)], ['土日', describe(weekend)]],
+    '😴 この期間に売れていない商品': [['商品数', unsold.length + '品'], ['例', unsold.slice(0, 8).join('、') || 'なし']],
+    '🔖 値引きの利用': [['値引きした会計', disc.n + '件（' + pct(disc.n, list.length) + '）'], ['値引き合計', yen(disc.total)]],
+    '⭐ ポイントの利用': [['付与', point.earned.toLocaleString() + 'pt'], ['利用', point.used.toLocaleString() + 'pt'], ['ポイントを使った会計', point.n + '件']]
+  };
+}
+(function () {
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function show() {
+    var box = document.getElementById('analytics-content');
+    var list = box && getFilteredHistoryForAnalytics(currentAnalyticsPeriod);
+    var old = document.getElementById('haru-analytics-extra2');
+    if (old) old.remove();
+    if (!list || !list.length) return;
+    var stats = haruExtraStats(list), wrap = document.createElement('div');
+    wrap.id = 'haru-analytics-extra2';
+    wrap.style.cssText = 'display:flex;flex-direction:column;gap:12px;width:100%;grid-column:1/-1;flex-basis:100%';
+    wrap.innerHTML = Object.keys(stats).map(function (title) {
+      return '<div class="analytics-card"><div class="analytics-card-title">' + title + '</div>' + stats[title].map(function (r) {
+        return '<div style="margin-top:6px;font-size:13px;text-align:left"><b>' + esc(r[0]) + '</b>：' + esc(r[1]) + '</div>';
+      }).join('') + '</div>';
+    }).join('');
+    box.appendChild(wrap);
+  }
+  function hook() {
+    if (typeof window.renderAnalytics !== 'function') { setTimeout(hook, 300); return; }
+    var original = window.renderAnalytics;
+    window.renderAnalytics = function () {
+      var result = original.apply(this, arguments);
+      try { show(); } catch (e) { console.warn('[売上分析の追加8項目] 失敗:', e); }
+      return result;
+    };
+    var screen = document.getElementById('analytics-screen');
+    if (screen && screen.classList.contains('active')) window.renderAnalytics();
+  }
+  if (document.readyState === 'complete') hook();
+  else window.addEventListener('load', hook);
+})();
