@@ -4571,6 +4571,7 @@ const SETTINGS_SYNC_ALREADY_SYNCED_KEYS = [
     'pos_last_order_display'
 ];
 const SETTINGS_SYNC_EXCLUDED_KEYS = [
+    'pos_business_closed', // 業務の終了・再開は専用の同期で送る（古い値で上書きしない）
     'pos_gdrive_connected',
     'pos_gdrive_last_sync_at',
     'pos_notif_enabled',
@@ -12364,7 +12365,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.143';
+const APP_VERSION = 'v3.0.144';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -29736,6 +29737,7 @@ window.haruTopLayer = function (el) {
     function say(text) {
       var c = clerkList().find(function (x) { return x.name === currentClerkName(); });
       if (c && c.voiceEnabled === false) return; // 「音声なし」の担当者は今までどおり
+      if (current && current.text === text) return; // 続けて呼ばれても言い直さない
       release(); realCancel();
       var u = current = new SpeechSynthesisUtterance(text);
       u.lang = 'ja-JP'; u.volume = 1;
@@ -29745,10 +29747,13 @@ window.haruTopLayer = function (el) {
       realSpeak(u);
     }
     window.showCustomConfirm = function (displayMsg) {
-      var result = original.apply(this, arguments);
-      if (String(displayMsg).indexOf('権限がありません') !== -1) {
-        say(String(displayMsg).indexOf('操作') !== -1 ? 'この操作の権限がありません' : 'この画面を開く権限がありません');
-      }
+      var text = String(displayMsg);
+      if (text.indexOf('権限がありません') === -1) return original.apply(this, arguments);
+      // 元の読み上げは止めて、声は1回だけにする
+      var oldSpeak = window.speak, result;
+      window.speak = function () {};
+      try { result = original.apply(this, arguments); } finally { window.speak = oldSpeak; }
+      say(text.indexOf('操作') !== -1 ? 'この操作の権限がありません' : 'この画面を開く権限がありません');
       return result;
     };
   }
@@ -29863,4 +29868,148 @@ window.haruTopLayer = function (el) {
     btn.onclick = exitPanel;
     document.body.appendChild(btn);
   }, 400);
+})();
+
+/* ===================== スマホ表示の調整（商品管理・担当者管理の表、下に出るお知らせ） ===================== */
+(function () {
+  var P = '#product-screen table.data-table', C = '#clerk-screen table.data-table';
+  var both = function (tail) { return P + tail + ',' + C + tail; };
+  var css =
+    // お知らせは画面の幅いっぱいまで使い、細かく改行させない
+    '.toast-success{width:max-content!important;max-width:calc(100vw - 24px)!important;box-sizing:border-box!important;' +
+    'left:50%!important;right:auto!important;transform:translate(-50%,-50%)!important;animation:none!important;white-space:pre-line!important;word-break:auto-phrase;text-align:center}' +
+    '@media (max-width:640px){' +
+    '.toast-success{font-size:14px!important;padding:10px 14px!important}' +
+    // 表は1件ずつのカードにする
+    both('') + ',' + both(' tbody') + '{display:block!important;width:100%!important;min-width:0!important}' +
+    both(' thead') + '{display:none!important}' +
+    both(' tbody tr') + '{display:flex!important;flex-wrap:wrap;align-items:center;gap:6px 10px;border:1px solid rgba(128,128,128,.4);border-radius:10px;padding:10px;margin:0 0 10px;box-sizing:border-box;height:auto!important}' +
+    both(' tbody td') + '{display:block!important;width:auto!important;min-width:0!important;height:auto!important;border:0!important;padding:0!important;text-align:left!important;word-break:normal;overflow-wrap:anywhere}' +
+    // 商品：1行目=チェックと商品名、2行目=JAN、3行目=価格、4行目=年齢確認・詐欺注意・削除
+    P + ' td:nth-child(1){order:1}' + P + ' td:nth-child(3){order:2;flex:1 1 calc(100% - 50px);font-size:16px}' +
+    P + ' td:nth-child(2){order:3;flex:1 1 100%;font-size:14px}' +
+    P + ' td:nth-child(4){order:4;flex:1 1 100%;font-size:16px}' + P + ' td:nth-child(4) br{display:none}' +
+    P + ' td:nth-child(4) button{margin-right:10px}' +
+    P + ' td:nth-child(5),' + P + ' td:nth-child(6){order:5;font-size:13px;white-space:nowrap}' +
+    P + " td:nth-child(5)::before{content:'年齢確認：'}" + P + " td:nth-child(6)::before{content:'詐欺注意：'}" +
+    P + ' td:nth-child(5) br,' + P + ' td:nth-child(6) br{display:none}' +
+    P + ' td:nth-child(7){order:6;margin-left:auto!important}' +
+    // 担当者：番号と名前を上に、ボタンは下に横並び
+    C + ' td:nth-child(3){flex:1 1 100%;order:3}' + C + ' td:nth-child(4){flex:1 1 100%;order:4;display:flex!important;flex-wrap:wrap;gap:6px}' +
+    C + ' td:nth-child(4) button{margin:0!important;white-space:nowrap}' +
+    '.haru-mask{white-space:nowrap}' +
+    '}';
+  var style = document.createElement('style');
+  style.id = 'haru-mobile-layout';
+  style.textContent = css;
+  document.addEventListener('DOMContentLoaded', function () { document.head.appendChild(style); });
+})();
+
+/* ===================== 業務再開が伝わらなかった端末の「本日の業務を終了しました」を消す ===================== */
+(function () {
+  var NODE = 'business_state', CLOSED_AT = 'haru_closed_at', busy = false;
+
+  // 本当に業務終了した時刻を覚えておく（この端末の終了も、ほかの端末からの知らせも）
+  function remember(d) {
+    if (d && d.status === 'closed') localStorage.setItem(CLOSED_AT, String(d.time || Date.now()));
+  }
+  function hook() {
+    var ready = typeof channel !== 'undefined' && channel && typeof window.broadcastBusinessStatus === 'function';
+    if (!ready) { setTimeout(hook, 700); return; }
+    channel.subscribe('business-status', function (m) { remember(m && m.data); });
+    var send = window.broadcastBusinessStatus;
+    window.broadcastBusinessStatus = function (payload) { remember(payload); return send.apply(this, arguments); };
+  }
+
+  // 保存されている最新の状態が「営業中」なのに終了画面のままなら、消す
+  function check() {
+    var sync = window.PosSync;
+    if (busy || localStorage.getItem('pos_business_closed') !== 'true') return;
+    if (!sync || !sync.isReady || !sync.isReady() || !sync.getBaseRef()) return;
+    busy = true;
+    sync.getBaseRef().child(NODE).once('value').then(function (snap) {
+      var v = snap && snap.val();
+      return v && v.d ? sync.decryptJson(v.d) : null;
+    }).then(function (state) {
+      // 再開のほうが後のときだけ開ける（終了の保存が遅れている時に、勝手に開けないため）
+      if (!state || state.closed !== false || !(state.t > Number(localStorage.getItem(CLOSED_AT) || 0))) return;
+      localStorage.removeItem('pos_business_closed');
+      if (typeof state.startCash === 'number') localStorage.setItem('pos_start_cash', String(state.startCash));
+      localStorage.removeItem('pos_last_close_diff');
+      if (typeof checkBusinessStatus === 'function') checkBusinessStatus();
+    }).catch(function (e) {
+      console.warn('[業務状態] 確認に失敗しました:', e);
+    }).then(function () { busy = false; });
+  }
+
+  window.addEventListener('load', hook);
+  setInterval(check, 3000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) check(); });
+})();
+
+/* ===================== レシートをスマホなどへ送る（プリンターがなくても渡せる） ===================== */
+(function () {
+  var ready = null; // 先に作っておいた画像（押してすぐ共有できるように）
+
+  function $(id) { return document.getElementById(id); }
+  function makeImage() {
+    var target = $('receipt-capture-area') || $('print-receipt-content');
+    if (!target || typeof html2canvas !== 'function') return Promise.reject(new Error('画像を作れません'));
+    return html2canvas(target, { scale: 2, useCORS: true, backgroundColor: '#ffffff' }).then(function (canvas) {
+      return new Promise(function (resolve, reject) {
+        canvas.toBlob(function (blob) {
+          if (blob) resolve(new File([blob], 'レシート_' + Date.now() + '.png', { type: 'image/png' }));
+          else reject(new Error('画像を作れません'));
+        }, 'image/png');
+      });
+    });
+  }
+  function download(file) {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(file);
+    a.download = file.name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
+    if (typeof showToastAnimation === 'function') showToastAnimation('レシートの画像を保存しました');
+  }
+  function send(file) {
+    if (!navigator.canShare || !navigator.canShare({ files: [file] })) { download(file); return; }
+    navigator.share({ files: [file], title: 'レシート' }).catch(function (e) {
+      if (!e || e.name !== 'AbortError') download(file); // やめた時は何もしない
+    });
+  }
+  function onClick() {
+    if (ready) { send(ready); return; }
+    makeImage().then(send).catch(function (e) {
+      console.warn('[レシート共有] 失敗:', e);
+      if (typeof showToastAnimation === 'function') showToastAnimation('レシートの画像を作れませんでした');
+    });
+  }
+  function start() {
+    var modal = $('receipt-print-modal'), content = $('print-receipt-content');
+    if (!modal || !content || $('haru-receipt-share')) return;
+    var button = document.createElement('button');
+    button.id = 'haru-receipt-share';
+    button.type = 'button';
+    button.textContent = '📲 レシートを送る・保存';
+    button.style.cssText = 'display:block;width:100%;margin:8px 0;padding:14px;font-size:17px;font-weight:bold;border:0;border-radius:8px;background:#1565c0;color:#fff;cursor:pointer';
+    button.onclick = onClick;
+    var save = modal.querySelector('[onclick^="saveReceiptAsImage"]');
+    var row = save ? save.parentNode : null;
+    if (row && row !== modal) row.parentNode.insertBefore(button, row);
+    else (content.closest('#receipt-capture-area') || content).parentNode.appendChild(button);
+
+    var timer = null;
+    function prepare() {
+      ready = null;
+      clearTimeout(timer);
+      if (modal.style.display !== 'flex') return;
+      timer = setTimeout(function () { makeImage().then(function (f) { ready = f; }).catch(function () {}); }, 600);
+    }
+    new MutationObserver(prepare).observe(modal, { attributes: true, attributeFilter: ['style'] });
+    new MutationObserver(prepare).observe(content, { childList: true });
+  }
+  document.addEventListener('DOMContentLoaded', start);
 })();
