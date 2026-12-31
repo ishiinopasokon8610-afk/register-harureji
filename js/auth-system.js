@@ -361,7 +361,9 @@ function handleTimecardStamp(type = null) {
     const timeStr = now.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
 
     let records = pruneExpiredTimecards();
-    let record = records.find(r => r.date === todayStr && r.clerkName === matchedClerk.name);
+    // 日付をまたぐ勤務はその続きに、退勤後の出勤は2回目の勤務にする
+    const picked = haruPickShift(records, matchedClerk.name, now, type);
+    let record = picked.record;
 
     if (!record) {
         record = {
@@ -373,6 +375,7 @@ function handleTimecardStamp(type = null) {
             breakEnd: null,
             clockOut: null
         };
+        if (picked.shift > 1) record.shift = picked.shift;
         records.unshift(record);
     }
 
@@ -391,7 +394,7 @@ function handleTimecardStamp(type = null) {
             msgEl.innerText = "すでに記録されています。再記録するには店長認証が必要です。";
         }
         input.value = '';
-        requestTimecardEdit({ date: record.date, clerkName: record.clerkName, field: type, time: timeStr });
+        requestTimecardEdit({ date: record.date, clerkName: record.clerkName, shift: record.shift, field: type, time: timeStr });
         return;
     }
 
@@ -504,7 +507,7 @@ function renderTimecardTable() {
             <td style="font-weight:bold; color:#0066cc;">${duration}</td>
             <td><button type="button" class="tc-edit-btn">✏️ 修正</button>${rec.editedAt ? '<div class="tc-edited">修正済み</div>' : ''}</td>
         `;
-        tr.querySelector('.tc-edit-btn').addEventListener('click', () => requestTimecardEdit({ date: rec.date, clerkName: rec.clerkName }));
+        tr.querySelector('.tc-edit-btn').addEventListener('click', () => requestTimecardEdit({ date: rec.date, clerkName: rec.clerkName, shift: rec.shift }));
         tbody.appendChild(tr);
     });
 }
@@ -537,7 +540,7 @@ function openTimecardEditModal() {
     const old = document.getElementById('timecard-edit-modal');
     if (old) old.remove();
 
-    const rec = getTimecardData().find(r => r.date === req.date && r.clerkName === req.clerkName) || null;
+    const rec = getTimecardData().find(r => r.date === req.date && r.clerkName === req.clerkName && (r.shift || 1) === (req.shift || 1)) || null;
     const isNew = !rec;
 
     const modal = document.createElement('div');
@@ -614,10 +617,12 @@ function saveTimecardEdit(original) {
     }
 
     const records = getTimecardData();
-    let record = records.find(r => r.date === date && r.clerkName === clerkName);
+    const shift = (original && original.shift) || 1;
+    let record = records.find(r => r.date === date && r.clerkName === clerkName && (r.shift || 1) === shift);
     if (!original && record) return fail("その日の記録はすでにあります。一覧の「修正」から直してください。");
     if (!record) {
         record = { id: Date.now(), date: date, clerkName: clerkName };
+        if (shift > 1) record.shift = shift;
         records.unshift(record);
         records.sort((a, b) => (new Date(b.date).getTime() || 0) - (new Date(a.date).getTime() || 0));
     }

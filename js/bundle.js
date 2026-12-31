@@ -12365,7 +12365,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.144';
+const APP_VERSION = 'v3.0.145';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -16463,10 +16463,11 @@ haruBundle.add("timecard-reminder-system.js", function () {
         var now = new Date();
         var todayStr = now.toLocaleDateString('ja-JP');
         var today = records.find(function (r) { return r.date === todayStr; });
-        var needClockIn = (!today || !today.clockIn) && !alreadyShown(clerkName, 'in', todayStr);
+        var working = haruFindOpenShift(records, clerkName, now);
+        var needClockIn = !working && (!today || !today.clockIn) && !alreadyShown(clerkName, 'in', todayStr);
         var missed = [];
         records.forEach(function (r) {
-            if (!r.clockIn || r.clockOut || r.date === todayStr) return;
+            if (!r.clockIn || r.clockOut || r.date === todayStr || r === working) return;
             var d = parseDate(r.date);
             if (!d) return;
             var diffDays = (now.getTime() - d.getTime()) / 86400000;
@@ -20477,7 +20478,7 @@ function mergeHistoryLists(localList, remoteList, deletedList) {
 function mergeTimecardLists(localList, remoteList) {
     // 同じ日・同じ担当者の記録は1件にまとめ、打刻ごとに新しい方を残す
     const map = new Map();
-    const keyOf = (item) => `${item.date}_${item.clerkName}`;
+    const keyOf = (item) => `${item.date}_${item.clerkName}` + (item.shift > 1 ? '#' + item.shift : '');
     [...localList, ...remoteList].forEach(item => {
         if (!item) return;
         const key = keyOf(item);
@@ -20547,7 +20548,7 @@ function historyMapOf(list) {
     (list || []).forEach(it => { if (it) m.set(keyOfHistory(it), JSON.stringify(it)); });
     return m;
 }
-function timecardKeyOf(item) { return item.id || `${item.date}_${item.clerkName}`; }
+function timecardKeyOf(item) { return item.id || `${item.date}_${item.clerkName}_${item.shift || 1}`; }
 function timecardMapOf(list) {
     const m = new Map();
     (list || []).forEach(it => { if (it) m.set(timecardKeyOf(it), JSON.stringify(it)); });
@@ -23119,13 +23120,16 @@ function calcWorkedMinutesForPayroll(rec) {
     if (!rec || !rec.date || !rec.clockIn || !rec.clockOut) return null;
     try {
         const inTime = combineDateAndTimeRobust(rec.date, rec.clockIn);
-        const outTime = combineDateAndTimeRobust(rec.date, rec.clockOut);
+        let outTime = combineDateAndTimeRobust(rec.date, rec.clockOut);
         if (!inTime || !outTime) return null;
+        outTime = haruAfter(outTime, inTime);
         let minutes = (outTime - inTime) / 60000;
         if (rec.breakStart && rec.breakEnd) {
-            const breakStart = combineDateAndTimeRobust(rec.date, rec.breakStart);
-            const breakEnd = combineDateAndTimeRobust(rec.date, rec.breakEnd);
+            let breakStart = combineDateAndTimeRobust(rec.date, rec.breakStart);
+            let breakEnd = combineDateAndTimeRobust(rec.date, rec.breakEnd);
             if (breakStart && breakEnd) {
+                breakStart = haruAfter(breakStart, inTime);
+                breakEnd = haruAfter(breakEnd, breakStart);
                 minutes -= (breakEnd - breakStart) / 60000;
             }
         }
@@ -23142,6 +23146,7 @@ function calcPayForRecord(rec, wageRates) {
     const config = wageRates[typeId] || getDefaultWageRates()[DEFAULT_EMPLOYMENT_TYPE];
     const holiday = isHolidayDateForPayroll(rec.date);
     if (config.mode === 'daily') {
+        if (rec.shift > 1) return 0; // 日給は1日1回
         return holiday ? (Number(config.holidayDaily) || 0) : (Number(config.weekdayDaily) || 0);
     }
     const hourlyRate = holiday ? (Number(config.holidayHourly) || 0) : (Number(config.weekdayHourly) || 0);
@@ -23755,6 +23760,7 @@ Google Drive、Google翻訳その他、ユーザー自身のアカウントや�
 【プライバシーポリシー】
 1. 情報の取り扱いの基本
 当事業者は、商品、会員・顧客、お会計履歴、勤務記録、設定、画像などのデータを、運営者として収集・閲覧しません。これらは、原則としてユーザーの端末のブラウザ内に保存されます。
+会員の氏名・生年月日・性別・購入履歴・保有ポイント、従業員の氏名・勤怠記録・時給や割増の設定・権限などを取り扱い、会計、会員サービス、勤怠と給与の管理に使います。
 
 2. 外部サービスへの送信
 (1) Firebase（Google LLC）：端末間の同期と店長認証、および不正アクセス防止（Firebase App Check / reCAPTCHA Enterprise）に使います。同期のデータは、データ用コードから作成した鍵で暗号化されます。保存場所の名前もコードから作った値で、コードそのものは保存しません。同期のデータは、原則として24時間（カートや年齢確認など、その場限りのものは5分）で自動的に削除されます。接続および不正利用の判定の際、IPアドレスや端末・ブラウザ情報等の技術的な情報が、Googleの規約およびプライバシーポリシーに基づいて送信・記録されることがあります。
@@ -23762,8 +23768,14 @@ Google Drive、Google翻訳その他、ユーザー自身のアカウントや�
 (3) Google翻訳：画面の言語を切り替えた場合、画面に表示されている文章が、翻訳のためにGoogleへ送信されます。会員の氏名・住所など個人情報が表示されている画面では、言語の切り替えを使わないでください。
 (4) AI店舗分析：売上・商品・会員などの集計データ（個人情報を含みません）と質問文が、Google Apps Script（中継）を通じてGoogleのGemini APIへ送信されます。通信にともない、IPアドレス等が記録されることがあります。質問文に個人情報を入力しないでください。
 (5) 天気表示（Visual Crossing Weather）：売上分析画面で天気・気温を表示する場合、端末の位置情報（緯度・経度）と日付が、天気データの取得のためにVisual Crossing（weather.visualcrossing.com）へ送信されます。ブラウザの許可が得られず位置情報を取得できない場合は、あらかじめ設定された代替の座標が送信されます。取得した位置情報は、この端末のブラウザ内に保存されます。通信にともない、IPアドレス等が記録されることがあります。
-(6) 画面の部品（ライブラリ、画像、アイコン）：jsDelivr、cdnjs、GitHub等から読み込みます。読み込みの際、IPアドレス等が、それらの提供者に記録されることがあります。
+(6) 画面の部品（ライブラリ、画像、アイコン）：jsDelivr、cdnjs、GitHub、Google Fonts、gstatic.com、cdn.sheetjs.com、illust8.com等から読み込みます。読み込みの際、IPアドレス等が、それらの提供者に記録されることがあります。
 (7) おすすめ周辺機器のリンク：Amazonの検索ページへのリンクです。当事業者は紹介料などの収入を受け取りません。
+(8) カメラ：バーコードの読み取りなどに使います。
+(9) 音声入力：使用した場合、音声がブラウザの提供元（Google等）へ送られて処理されることがあります。
+(10) レシートの共有：レシート画像は、利用者が選んだアプリへ送られます。会員名やポイントが含まれる場合があるため、送り先をご確認ください。
+(11) 通知：有効にした場合、配信用の端末識別情報をFirebaseに登録します。
+(12) 書籍の検索：ISBNを読み取った場合、書籍情報の取得のため番号をopenBD（api.openbd.jp）へ送ります。
+(13) 開発者モード：開いた場合、IPアドレスの確認のため api.ipify.org へ接続します。
 
 3. 利用目的
 上記の情報は、本サービスの提供、端末間の同期、バックアップ、翻訳、AI店舗分析、天気表示、不具合への対応のために使い、これらに必要な範囲を超えて利用しません。
@@ -24009,6 +24021,7 @@ Google Drive、Google翻訳その他、ユーザー自身のアカウントや�
 【プライバシーポリシー】
 1. 情報の取り扱いの基本
 当事業者は、商品、会員・顧客、お会計履歴、勤務記録、設定、画像などのデータを、運営者として収集・閲覧しません。これらは、原則としてユーザーの端末のブラウザ内に保存されます。
+会員の氏名・生年月日・性別・購入履歴・保有ポイント、従業員の氏名・勤怠記録・時給や割増の設定・権限などを取り扱い、会計、会員サービス、勤怠と給与の管理に使います。
 
 2. 外部サービスへの送信
 (1) Firebase（Google LLC）：端末間の同期と店長認証、および不正アクセス防止（Firebase App Check / reCAPTCHA Enterprise）に使います。同期のデータは、データ用コードから作成した鍵で暗号化されます。保存場所の名前もコードから作った値で、コードそのものは保存しません。同期のデータは、原則として24時間（カートや年齢確認など、その場限りのものは5分）で自動的に削除されます。接続および不正利用の判定の際、IPアドレスや端末・ブラウザ情報等の技術的な情報が、Googleの規約およびプライバシーポリシーに基づいて送信・記録されることがあります。
@@ -24016,8 +24029,14 @@ Google Drive、Google翻訳その他、ユーザー自身のアカウントや�
 (3) Google翻訳：画面の言語を切り替えた場合、画面に表示されている文章が、翻訳のためにGoogleへ送信されます。会員の氏名・住所など個人情報が表示されている画面では、言語の切り替えを使わないでください。
 (4) AI店舗分析：売上・商品・会員などの集計データ（個人情報を含みません）と質問文が、Google Apps Script（中継）を通じてGoogleのGemini APIへ送信されます。通信にともない、IPアドレス等が記録されることがあります。質問文に個人情報を入力しないでください。
 (5) 天気表示（Visual Crossing Weather）：売上分析画面で天気・気温を表示する場合、端末の位置情報（緯度・経度）と日付が、天気データの取得のためにVisual Crossing（weather.visualcrossing.com）へ送信されます。ブラウザの許可が得られず位置情報を取得できない場合は、あらかじめ設定された代替の座標が送信されます。取得した位置情報は、この端末のブラウザ内に保存されます。通信にともない、IPアドレス等が記録されることがあります。
-(6) 画面の部品（ライブラリ、画像、アイコン）：jsDelivr、cdnjs、GitHub等から読み込みます。読み込みの際、IPアドレス等が、それらの提供者に記録されることがあります。
+(6) 画面の部品（ライブラリ、画像、アイコン）：jsDelivr、cdnjs、GitHub、Google Fonts、gstatic.com、cdn.sheetjs.com、illust8.com等から読み込みます。読み込みの際、IPアドレス等が、それらの提供者に記録されることがあります。
 (7) おすすめ周辺機器のリンク：Amazonの検索ページへのリンクです。当事業者は紹介料などの収入を受け取りません。
+(8) カメラ：バーコードの読み取りなどに使います。
+(9) 音声入力：使用した場合、音声がブラウザの提供元（Google等）へ送られて処理されることがあります。
+(10) レシートの共有：レシート画像は、利用者が選んだアプリへ送られます。会員名やポイントが含まれる場合があるため、送り先をご確認ください。
+(11) 通知：有効にした場合、配信用の端末識別情報をFirebaseに登録します。
+(12) 書籍の検索：ISBNを読み取った場合、書籍情報の取得のため番号をopenBD（api.openbd.jp）へ送ります。
+(13) 開発者モード：開いた場合、IPアドレスの確認のため api.ipify.org へ接続します。
 
 3. 利用目的
 上記の情報は、本サービスの提供、端末間の同期、バックアップ、翻訳、AI店舗分析、天気表示、不具合への対応のために使い、これらに必要な範囲を超えて利用しません。
@@ -29571,12 +29590,13 @@ window.haruTopLayer = function (el) {
       if (minutes === null || config.mode === 'daily') return original.apply(this, arguments);
       var p = premium(), holiday = isHolidayDateForPayroll(rec.date);
       var rate = p.common > 0 ? p.common : Number(holiday ? config.holidayHourly : config.weekdayHourly) || 0;
-      var night = nightMinutes(at(rec.date, rec.clockIn), at(rec.date, rec.clockOut));
+      var start = at(rec.date, rec.clockIn);
+      var night = nightMinutes(start, haruAfter(at(rec.date, rec.clockOut), start));
       if (rec.breakStart && rec.breakEnd) {
         var bs = at(rec.date, rec.breakStart), be = at(rec.date, rec.breakEnd);
-        if (bs && be) night -= nightMinutes(bs, be);
+        if (bs && be) { bs = haruAfter(bs, start); night -= nightMinutes(bs, haruAfter(be, bs)); }
       }
-      var weighted = minutes + Math.max(0, minutes - p.hours * 60) * p.over + Math.max(0, night) * p.night + (holiday ? minutes * p.holiday : 0);
+      var weighted = minutes + haruOverMinutes(rec, minutes, p.hours * 60) * p.over + Math.max(0, night) * p.night + (holiday ? minutes * p.holiday : 0);
       return Math.round(weighted / 60 * rate);
     };
   }
@@ -29886,6 +29906,8 @@ window.haruTopLayer = function (el) {
     both(' tbody tr') + '{display:flex!important;flex-wrap:wrap;align-items:center;gap:6px 10px;border:1px solid rgba(128,128,128,.4);border-radius:10px;padding:10px;margin:0 0 10px;box-sizing:border-box;height:auto!important}' +
     both(' tbody td') + '{display:block!important;width:auto!important;min-width:0!important;height:auto!important;border:0!important;padding:0!important;text-align:left!important;word-break:normal;overflow-wrap:anywhere}' +
     // 商品：1行目=チェックと商品名、2行目=JAN、3行目=価格、4行目=年齢確認・詐欺注意・削除
+    // ページ送りで隠した行は隠したままにする（空行も出さない）
+    both(' tbody tr[style*="display: none"]') + ',' + both(' tbody tr.prod-filler') + '{display:none!important}' +
     P + ' td:nth-child(1){order:1}' + P + ' td:nth-child(3){order:2;flex:1 1 calc(100% - 50px);font-size:16px}' +
     P + ' td:nth-child(2){order:3;flex:1 1 100%;font-size:14px}' +
     P + ' td:nth-child(4){order:4;flex:1 1 100%;font-size:16px}' + P + ' td:nth-child(4) br{display:none}' +
@@ -30013,3 +30035,106 @@ window.haruTopLayer = function (el) {
   }
   document.addEventListener('DOMContentLoaded', start);
 })();
+
+/* ===================== スマホの商品管理：ページを切り替えても高さが変わらないようにする ===================== */
+(function () {
+  var timer = null;
+
+  function fit() {
+    var body = document.getElementById('product-tbody');
+    if (!body) return;
+    if (!window.matchMedia('(max-width:640px)').matches || typeof PAGINATION_PAGE_SIZE === 'undefined') {
+      body.style.minHeight = '';
+      return;
+    }
+    if (!body.offsetWidth) return; // 画面が表示されていない時は測れない
+    var rows = Array.prototype.filter.call(body.children, function (tr) {
+      return !tr.querySelector('td[colspan]');
+    });
+    if (rows.length <= PAGINATION_PAGE_SIZE) { body.style.minHeight = ''; return; }
+    var shown = rows.map(function (tr) { return tr.style.display; });
+    var y = window.scrollY;
+    body.style.minHeight = '';
+    rows.forEach(function (tr) { tr.style.display = ''; }); // 一旦全部出して測る（画面には描かれない）
+    var max = 0, sum = 0;
+    rows.forEach(function (tr, i) {
+      var st = getComputedStyle(tr);
+      sum += tr.getBoundingClientRect().height + parseFloat(st.marginTop) + parseFloat(st.marginBottom);
+      if ((i + 1) % PAGINATION_PAGE_SIZE === 0 || i === rows.length - 1) { max = Math.max(max, sum); sum = 0; }
+    });
+    rows.forEach(function (tr, i) { tr.style.display = shown[i]; });
+    body.style.minHeight = Math.ceil(max) + 'px'; // 一番長いページに合わせる
+    window.scrollTo(window.scrollX, y);
+  }
+  function later() {
+    clearTimeout(timer);
+    timer = setTimeout(fit, 350); // 表の作り直しや写真の読み込みが落ち着いてから
+  }
+  window.addEventListener('load', function () {
+    var body = document.getElementById('product-tbody');
+    var screen = document.getElementById('product-screen');
+    if (!body || !screen) return;
+    new MutationObserver(later).observe(body, { childList: true });
+    new MutationObserver(later).observe(screen, { attributes: true, attributeFilter: ['class'] });
+    body.addEventListener('load', later, true);
+    window.addEventListener('resize', later);
+    later();
+  });
+})();
+
+/* ===================== タイムカード：24時間営業（日付をまたぐ勤務・1日2回の勤務） ===================== */
+var HARU_MAX_SHIFT_HOURS = 20; // 出勤からこれを超えたら、退勤忘れとして新しい勤務にする
+
+// base より前の時刻なら、翌日の時刻とみなす
+function haruAfter(time, base) {
+  if (!time || !base || time >= base) return time;
+  var next = new Date(time.getTime());
+  next.setDate(next.getDate() + 1);
+  return next;
+}
+// 勤務の途中（出勤して、まだ退勤していない）の記録
+function haruFindOpenShift(records, clerkName, now) {
+  var found = null, latest = 0;
+  records.forEach(function (r) {
+    if (!r || r.clerkName !== clerkName || !r.clockIn || r.clockOut) return;
+    var start = combineDateAndTimeRobust(r.date, r.clockIn);
+    if (!start) return;
+    var age = now - start;
+    if (age > -60000 && age <= HARU_MAX_SHIFT_HOURS * 3600000 && start.getTime() > latest) { found = r; latest = start.getTime(); }
+  });
+  return found;
+}
+// 打刻を入れる記録を決める（なければ null）
+function haruPickShift(records, clerkName, now, type) {
+  var open = haruFindOpenShift(records, clerkName, now);
+  if (open) return { record: open };
+  if (!type || type === 'clockIn') {
+    // 退勤の直後（5分以内）にもう一度読み取った分は、次の出勤にしない（日付をまたいでも同じ）
+    var just = records.find(function (r) {
+      if (!r || r.clerkName !== clerkName || !r.clockOut) return false;
+      var out = combineDateAndTimeRobust(r.date, r.clockOut);
+      var start = r.clockIn ? combineDateAndTimeRobust(r.date, r.clockIn) : null;
+      if (start) out = haruAfter(out, start);
+      return out && now - out >= -60000 && now - out <= 5 * 60000;
+    });
+    if (just) return { record: just };
+  }
+  var today = now.toLocaleDateString('ja-JP');
+  var last = null;
+  records.forEach(function (r) {
+    if (r && r.clerkName === clerkName && r.date === today && (!last || (r.shift || 1) > (last.shift || 1))) last = r;
+  });
+  if (!last) return { record: null, shift: 1 };
+  if (last.clockOut && (!type || type === 'clockIn')) return { record: null, shift: (last.shift || 1) + 1 };
+  return { record: last };
+}
+// その勤務の中で、1日の所定時間を超えた分（同じ日の前の勤務も合わせて数える）
+function haruOverMinutes(rec, minutes, limit) {
+  var before = 0;
+  getTimecardListSafe().forEach(function (r) {
+    if (r.clerkName === rec.clerkName && r.date === rec.date && (r.shift || 1) < (rec.shift || 1)) {
+      before += calcWorkedMinutesForPayroll(r) || 0;
+    }
+  });
+  return Math.max(0, before + minutes - limit) - Math.max(0, before - limit);
+}
