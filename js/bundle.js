@@ -12365,7 +12365,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.148';
+const APP_VERSION = 'v3.0.150';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -28457,7 +28457,7 @@ html.pos-night-mode body #hu-dine button[aria-pressed="true"] { background:#1b5e
     var bill = !!window.haruBill, staff = bill || touchPanelState.mode === 'staff';
     o.querySelectorAll('.tp-topbar button').forEach(function (b) {
       var t = b.textContent;
-      b.classList.toggle('haru-hide', (staff && /店員を呼ぶ|お会計/.test(t)) || (bill && /背景|表示件数/.test(t)));
+      b.classList.toggle('haru-hide', (staff && !bill && /店員を呼ぶ/.test(t)) || (staff && /お会計/.test(t)) || (bill && /背景|表示件数/.test(t)));
     });
   }
   new MutationObserver(tidy).observe(document.documentElement, { childList: true, subtree: true });
@@ -29693,7 +29693,40 @@ window.haruTopLayer = function (el) {
     maskManagerCode();
   }
 
+  /* ---------- データ管理：全削除ボタンをなくし、開くたびに店長ロック ---------- */
+  function removeResetButton() {
+    document.querySelectorAll('[onclick^="confirmResetAllData"]').forEach(function (b) {
+      (b.closest('.migration-block') || b).remove();
+    });
+  }
+  function hookDataScreen() {
+    window.confirmResetAllData = function () {};
+    var show = window.showScreen;
+    if (typeof show !== 'function') return;
+    var passing = false;
+    window.showScreen = function (screenId) {
+      var self = this, args = arguments, screen = $(screenId);
+      if (screenId !== 'migration-screen' || passing || (screen && screen.classList.contains('active'))) return show.apply(self, args);
+      askManager('データ管理を開くには店長認証が必要です', function () {
+        if (typeof managerAuthDone !== 'undefined') managerAuthDone = true;
+        sessionStorage.setItem('pos_manager_auth', 'true');
+        sessionStorage.setItem('pos_manager_auth_time', String(Date.now()));
+        if (typeof updateManagerButtonState === 'function') updateManagerButtonState();
+        passing = true;
+        try { show.apply(self, args); } finally { passing = false; }
+      });
+    };
+    var request = window.requestManagerAuth;
+    if (typeof request === 'function') {
+      window.requestManagerAuth = function (target) {
+        if (target === 'migration') { window.showScreen('migration-screen'); return; } // 認証は1回だけ
+        return request.apply(this, arguments);
+      };
+    }
+  }
+
   function start() {
+    removeResetButton();
     watchClerkList();
     hookSharedSync();
     reloadLock();
@@ -29705,7 +29738,7 @@ window.haruTopLayer = function (el) {
   }
   document.addEventListener('DOMContentLoaded', start);
   // ほかの仕組みが関数を用意し終わってから差し込む
-  window.addEventListener('load', function () { hookPoints(); hookPay(); hookAccess(); hookAddClerk(); hookPermissionVoice(); });
+  window.addEventListener('load', function () { hookPoints(); hookPay(); hookAccess(); hookAddClerk(); hookPermissionVoice(); hookDataScreen(); });
 })();
 
 /* ===================== タッチパネル人数選択の左下ロックマーク ===================== */
@@ -30191,54 +30224,55 @@ function haruExtraStats(list) {
   else window.addEventListener('load', hook);
 })();
 
-/* ===================== 開いた直後は、業務終了かどうかを確認し終わるまで操作させない ===================== */
+/* ===================== 「画面を読み込んでいます」の間に、業務終了かどうかも確認する ===================== */
 (function () {
-  var NODE = 'business_state', box = null, done = false;
+  var NODE = 'business_state', waiting = false, observer = null, timer = null, loaded = false;
 
-  function needed() {
-    // データ用コードでつないでいる端末だけ。終了画面がもう出ている時・オフラインの時は不要
-    return !!localStorage.getItem('pos_sync_code') && navigator.onLine &&
-      localStorage.getItem('pos_business_closed') !== 'true';
+  function overlayEl() { return document.getElementById('app-loading-overlay'); }
+  function keepShown() {
+    var o = overlayEl();
+    if (waiting && o && o.classList.contains('app-loading-hidden')) o.classList.remove('app-loading-hidden');
+  }
+  function announce() {
+    if (localStorage.getItem('pos_business_closed') === 'true' && typeof speak === 'function') {
+      speak('ほんじつ の ぎょうむ を しゅうりょう し まし た');
+    }
   }
   function finish() {
-    if (done) return;
-    done = true;
-    if (box) box.remove();
-    box = null;
+    if (!waiting) return;
+    waiting = false;
+    clearTimeout(timer);
+    if (observer) observer.disconnect();
+    var o = overlayEl(), code = document.getElementById('haru-wait-code');
+    if (code) code.remove();
+    if (o && loaded) o.classList.add('app-loading-hidden');
+    announce();
   }
-  function show() {
-    box = document.createElement('div');
-    box.id = 'haru-state-wait';
-    box.style.cssText = 'position:fixed;inset:0;z-index:2147482000;background:#263238;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center';
-    box.innerHTML = '<p style="font-size:22px;font-weight:bold;margin:0">業務の状態を確認しています…</p>' +
-      '<p style="margin:0">ほかの端末で業務を終了していないか調べています。</p>' +
-      '<div style="display:none"><p>確認できません。通信をご確認ください。<br>急ぐ場合は、店長バーコードを読み取ってください。</p>' +
-      '<input type="password" autocomplete="off" placeholder="店長用バーコード" style="font-size:18px;padding:10px;text-align:center;color:#222;background:#fff;border-radius:8px;border:0"></div>';
-    document.body.appendChild(box);
+  function askCode() { // 長く確認できない時だけ、店長バーコードで先に進めるようにする
+    var o = overlayEl();
+    if (!waiting || !o) return;
+    var box = document.createElement('div');
+    box.id = 'haru-wait-code';
+    box.style.textAlign = 'center';
+    box.innerHTML = '<p>確認できません。急ぐ場合は店長バーコードを読み取ってください。</p>' +
+      '<input type="password" autocomplete="off" placeholder="店長用バーコード" style="font-size:18px;padding:10px;text-align:center;color:#222;background:#fff;border-radius:8px;border:1px solid #999">';
+    o.appendChild(box);
     var input = box.querySelector('input');
     input.addEventListener('keydown', function (e) {
       if (e.key !== 'Enter' || !window.haruCheckManagerCode) return;
       e.preventDefault();
-      window.haruCheckManagerCode(input.value).then(function (ok) {
-        input.value = '';
-        if (ok) finish();
-      });
+      window.haruCheckManagerCode(input.value).then(function (ok) { input.value = ''; if (ok) finish(); });
     });
-    setTimeout(function () {
-      if (done || !box) return;
-      box.querySelector('div').style.display = 'block';
-      input.focus();
-    }, 15000);
+    input.focus();
   }
-  // 確認中は、バーコードリーダーなどのキー操作が後ろの画面に届かないようにする
-  window.addEventListener('keydown', function (e) {
-    if (!box || done || document.getElementById('haru-auth')) return;
-    if (e.target && box.contains(e.target)) return;
+  window.addEventListener('keydown', function (e) { // 読み込み中は、後ろの画面にキーを届けない
+    var o = overlayEl();
+    if (!waiting || (o && e.target && o.contains(e.target)) || document.getElementById('haru-auth')) return;
     e.preventDefault();
     e.stopImmediatePropagation();
   }, true);
   function check() {
-    if (done) return;
+    if (!waiting) return;
     if (!navigator.onLine) { finish(); return; }
     var sync = window.PosSync;
     if (!sync || !sync.isReady || !sync.isReady() || !sync.getBaseRef()) { setTimeout(check, 200); return; }
@@ -30246,7 +30280,6 @@ function haruExtraStats(list) {
       var v = snap && snap.val();
       return v && v.d ? sync.decryptJson(v.d) : null;
     }).then(function (state) {
-      // この端末のほうが新しい操作（再開など）をしていれば、古い「終了」は使わない
       var localT = Number(localStorage.getItem('pos_sync_business_state_t')) || 0;
       if (state && state.closed && !(state.t < localT)) {
         localStorage.setItem('pos_business_closed', 'true');
@@ -30259,9 +30292,150 @@ function haruExtraStats(list) {
       setTimeout(check, 2000);
     });
   }
+  window.addEventListener('load', function () { loaded = true; });
   document.addEventListener('DOMContentLoaded', function () {
-    if (!needed()) return;
-    show();
+    var o = overlayEl();
+    var need = !!localStorage.getItem('pos_sync_code') && navigator.onLine && localStorage.getItem('pos_business_closed') !== 'true';
+    if (!need || !o) { window.addEventListener('load', function () { setTimeout(announce, 500); }); return; }
+    waiting = true;
+    observer = new MutationObserver(keepShown);
+    observer.observe(o, { attributes: true, attributeFilter: ['class'] });
+    keepShown();
+    timer = setTimeout(askCode, 15000);
     check();
+  });
+})();
+
+/* ===================== かんたん在庫管理（売れたら減る・少なくなったら知らせる） ===================== */
+(function () {
+  var BASE_KEY = 'pos_stock_base';          // 数を入れた時の内容 { jan: {qty, offset, min} }
+  var SOLD_PREFIX = 'pos_stock_sold_';      // 端末ごとの「売れた合計」（端末どうしで上書きし合わない）
+  var DEVICE_KEY = 'haru_stock_device';     // この端末の番号（同期しない）
+
+  function load(key) { try { return JSON.parse(localStorage.getItem(key)) || {}; } catch (e) { return {}; } }
+  function deviceId() {
+    var id = localStorage.getItem(DEVICE_KEY);
+    if (!id) { id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8); localStorage.setItem(DEVICE_KEY, id); }
+    return id;
+  }
+  function totalSold(jan) {
+    var sum = 0;
+    for (var i = 0; i < localStorage.length; i++) {
+      var k = localStorage.key(i);
+      if (k && k.indexOf(SOLD_PREFIX) === 0) sum += Number(load(k)[jan]) || 0;
+    }
+    return sum;
+  }
+  function stockOf(jan) {
+    var b = load(BASE_KEY)[jan];
+    return b ? b.qty - (totalSold(jan) - b.offset) : null;
+  }
+  function productList() { return (typeof products !== 'undefined' && Array.isArray(products)) ? products : []; }
+
+  /* ---------- 会計・返金・やり直しの前後で、売れた数の差を数える ---------- */
+  function history() { try { return JSON.parse(localStorage.getItem('pos_history')) || []; } catch (e) { return []; } }
+  function count(list) {
+    var out = {};
+    list.forEach(function (r) {
+      (r.cartSnapshot || []).forEach(function (item) {
+        var p = productList().find(function (x) { return x.jan === item.jan; }) ||
+          productList().find(function (x) { return x.name === item.name; });
+        if (p) out[p.jan] = (out[p.jan] || 0) + (Number(item.qty) || 0);
+      });
+    });
+    return out;
+  }
+  function apply(before) {
+    var after = history();
+    if (before.length >= 3000 && after.length >= 3000) before = before.slice(0, -1); // 上限で消えた分は数えない
+    var a = count(after), b = count(before), key = SOLD_PREFIX + deviceId(), mine = load(key), base = load(BASE_KEY), low = [];
+    var changed = false;
+    Object.keys(Object.assign({}, a, b)).forEach(function (jan) {
+      var diff = (a[jan] || 0) - (b[jan] || 0);
+      if (!diff) return;
+      mine[jan] = (Number(mine[jan]) || 0) + diff;
+      changed = true;
+    });
+    if (!changed) return;
+    localStorage.setItem(key, JSON.stringify(mine));
+    Object.keys(a).forEach(function (jan) {
+      var left = stockOf(jan);
+      if (left !== null && (a[jan] - (b[jan] || 0)) > 0 && left <= base[jan].min) {
+        var p = productList().find(function (x) { return x.jan === jan; });
+        low.push(p.name + 'の在庫は残り' + Math.max(0, left) + '個です');
+      }
+    });
+    if (low.length && typeof showToastAnimation === 'function') {
+      setTimeout(function () { showToastAnimation(low.join('\n')); }, 1500);
+    }
+    render();
+  }
+  function wrap(name) {
+    var original = window[name];
+    if (typeof original !== 'function') return;
+    window[name] = function () {
+      var before = history(), result = original.apply(this, arguments);
+      if (result && typeof result.then === 'function') return result.then(function (v) { apply(before); return v; });
+      apply(before);
+      return result;
+    };
+  }
+
+  /* ---------- 商品管理の「在庫」欄 ---------- */
+  function render() {
+    var block = document.getElementById('haru-stock-block');
+    if (!block || !block.open) return;
+    var body = block.querySelector('tbody'), word = block.querySelector('input[type=search]').value.trim();
+    var base = load(BASE_KEY), onlyLow = block.querySelector('input[type=checkbox]').checked;
+    body.textContent = '';
+    var shown = 0;
+    productList().forEach(function (p) {
+      var left = stockOf(p.jan), low = left !== null && left <= base[p.jan].min;
+      if ((word && p.name.indexOf(word) === -1 && String(p.jan).indexOf(word) === -1) || (onlyLow && !low) || shown >= 50) return;
+      shown++;
+      var tr = document.createElement('tr');
+      tr.innerHTML = '<td style="padding:6px 4px;overflow-wrap:anywhere"></td><td></td><td></td>';
+      tr.children[0].textContent = p.name + (low ? ' ⚠️少ない' : '');
+      if (low) tr.style.color = '#c62828';
+      [['qty', left === null ? '' : left], ['min', base[p.jan] ? base[p.jan].min : '']].forEach(function (f, i) {
+        var input = document.createElement('input');
+        input.type = 'number'; input.value = f[1]; input.placeholder = i ? '3' : '未設定';
+        input.style.cssText = 'width:5.5em;font-size:16px;padding:6px';
+        input.onchange = function () {
+          var all = load(BASE_KEY), now = stockOf(p.jan), min = all[p.jan] ? all[p.jan].min : 3;
+          if (f[0] === 'qty' && input.value === '') delete all[p.jan]; // 空にすると在庫管理をやめる
+          else {
+            var value = Math.max(0, Math.floor(Number(input.value) || 0));
+            if (f[0] === 'min') { if (now === null) return; min = value; }
+            all[p.jan] = { qty: f[0] === 'qty' ? value : now, offset: totalSold(p.jan), min: min };
+          }
+          localStorage.setItem(BASE_KEY, JSON.stringify(all));
+          if (typeof playSound === 'function') playSound('success');
+          render();
+        };
+        tr.children[i + 1].appendChild(input);
+      });
+      body.appendChild(tr);
+    });
+  }
+  function addBlock() {
+    var screen = document.getElementById('product-screen');
+    if (!screen || document.getElementById('haru-stock-block')) return;
+    var block = document.createElement('details');
+    block.id = 'haru-stock-block';
+    block.className = 'migration-block';
+    block.innerHTML = '<summary style="font-weight:bold;cursor:pointer">📦 在庫</summary>' +
+      '<p class="migration-desc">今ある数を入れると、売れるたびに減ります。「知らせる数」以下になるとお知らせします。数を空にすると管理をやめます。</p>' +
+      '<p><input type="search" placeholder="商品名・JANで探す" class="modal-input"> <label><input type="checkbox"> 少ないものだけ</label></p>' +
+      '<table style="width:100%;border-collapse:collapse;text-align:left"><thead><tr><th>商品</th><th>今の数</th><th>知らせる数</th></tr></thead><tbody></tbody></table>';
+    var form = screen.querySelector('.input-form');
+    screen.insertBefore(block, form ? form.nextSibling : null);
+    block.addEventListener('toggle', render);
+    block.querySelector('input[type=search]').oninput = render;
+    block.querySelector('input[type=checkbox]').onchange = render;
+  }
+  document.addEventListener('DOMContentLoaded', addBlock);
+  window.addEventListener('load', function () {
+    setTimeout(function () { wrap('completeTransaction'); wrap('finalizeRefundDeletion'); }, 800); // やり直しの仕組みの後に差し込む
   });
 })();
