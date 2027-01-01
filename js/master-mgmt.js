@@ -13,13 +13,8 @@ function changeToManager(index){
     w.querySelector('#hf-ng').onclick=function(){w.remove();};
     async function run(){
       var old=input.value.trim();if(!old||ok.disabled)return;ok.disabled=true;
-      try{
-        await firebase.auth().setPersistence(firebase.auth.Auth.Persistence.SESSION);
-        var res=await firebase.auth().signInWithEmailAndPassword(MANAGER_AUTH_EMAIL,MANAGER_AUTH_PREFIX+old);
-        await res.user.updatePassword(MANAGER_AUTH_PREFIX+code);
-      }catch(e){
-        ok.disabled=false;input.value='';sound('error');
-        w.querySelector('#hf-err').textContent='変更できませんでした。今の店長バーコードと通信を確認してください。';return;
+      if((typeof window.haruManagerClerks!=='function'||window.haruManagerClerks().length>0)&&!(await window.haruCheckManagerCode(old))){
+        ok.disabled=false;input.value='';sound('error');w.querySelector('#hf-err').textContent='今の店長のバーコードが違います。';input.focus();return;
       }
       clerks.forEach(function(x){if(x.name==='店長')x.name='店員';x.isManager=false;delete x.manager;delete x.role;});
       clerks[index].name='店長';clerks[index].isManager=true;

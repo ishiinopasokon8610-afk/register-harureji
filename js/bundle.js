@@ -12365,7 +12365,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.146';
+const APP_VERSION = 'v3.0.148';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -17083,17 +17083,8 @@ function makeManager(index){
     w.querySelector('#hf-ng').onclick=function(){w.remove();};
     async function run(){
       var old=input.value.replace(/[０-９]/g,function(ch){return String.fromCharCode(ch.charCodeAt(0)-0xFEE0);}).trim();if(!old||ok.disabled)return;ok.disabled=true;
-      try{
-        await firebase.auth().setPersistence(firebase.auth.Auth.Persistence.SESSION);
-        var res=await firebase.auth().signInWithEmailAndPassword(MANAGER_AUTH_EMAIL,MANAGER_AUTH_PREFIX+old);
-        await res.user.updatePassword(MANAGER_AUTH_PREFIX+code);
-      }catch(e){
-       if(!(typeof isLocalManagerBarcode==='function'&&isLocalManagerBarcode(old))){
-        ok.disabled=false;input.value='';sound('error');
-        var c2=(e&&e.code)||'';
-        w.querySelector('#hf-err').textContent=(c2==='auth/invalid-credential'||c2==='auth/wrong-password')?'今の店長のバーコードが違います。':'変更できませんでした（'+(c2||(e&&e.message)||e)+'）';
-        input.focus();return;
-       }
+      if((typeof window.haruManagerClerks!=='function'||window.haruManagerClerks().length>0)&&!(await window.haruCheckManagerCode(old))){
+        ok.disabled=false;input.value='';sound('error');w.querySelector('#hf-err').textContent='今の店長のバーコードが違います。';input.focus();return;
       }
       clerks.forEach(function(x){if(x.name==='店長')x.name='店員';x.isManager=false;delete x.manager;delete x.role;});
       clerks[index].name='店長';clerks[index].isManager=true;
@@ -17114,231 +17105,83 @@ document.addEventListener('click',function(e){
 });
 /* ===================== firebase-manager-auth.js ===================== */
 haruBundle.add("firebase-manager-auth.js", function () {
-const MANAGER_AUTH_EMAIL = 'manager@haru-pos.local';
-const MANAGER_AUTH_PREFIX = 'pos-';
+// 店長認証は、担当者管理の「店長」のバーコードだけで行う（Firebaseの共通アカウントは使わない）
+const MANAGER_SESSION_MAX_MS = 5 * 60 * 1000;
 function isLocalManagerBarcode(val) {
     const list = typeof window.haruManagerClerks === 'function' ? window.haruManagerClerks() : [];
     return list.some((c) => String(c.barcode).trim() === val);
 }
-function isFirebaseAuthReady() {
-    return typeof firebase !== 'undefined' && typeof firebase.auth === 'function';
-}
-// 案内画面などの認証も、ホームの「店長認証」と同じ番号で通す（全角数字もOK）
 window.haruCheckManagerCode = async function (input) {
     const val = String(input || '').replace(/[０-９Ａ-Ｚａ-ｚ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).trim();
-    if (!val) return false;
-    if (isLocalManagerBarcode(val)) return true;
-    if (!navigator.onLine || !isFirebaseAuthReady()) return false;
-    try {
-        const auth = firebase.auth();
-        const wasSignedIn = !!auth.currentUser;
-        await auth.setPersistence(firebase.auth.Auth.Persistence.SESSION).catch(() => {});
-        await auth.signInWithEmailAndPassword(MANAGER_AUTH_EMAIL, MANAGER_AUTH_PREFIX + val);
-        if (!wasSignedIn) await auth.signOut(); // 確認だけして、店長ログインは残さない
-        return true;
-    } catch (e) {
-        console.warn('店長認証に失敗しました:', (e && e.code) || e);
-        return false;
-    }
+    return !!val && isLocalManagerBarcode(val);
 };
-(function setManagerAuthSessionPersistence() {
-    function tryHook() {
-        if (!isFirebaseAuthReady()) {
-            setTimeout(tryHook, 300);
-            return;
-        }
-        firebase.auth().setPersistence(firebase.auth.Auth.Persistence.SESSION).catch((e) => {
-            console.warn('Firebase認証の永続化設定(SESSION)に失敗しました:', e);
-        });
-    }
-    tryHook();
-})();
 (function overrideVerifyManagerAuth() {
     function tryHook() {
-        if (typeof verifyManagerAuth !== 'function' || !isFirebaseAuthReady()) {
-            setTimeout(tryHook, 300);
-            return;
-        }
+        if (typeof verifyManagerAuth !== 'function') { setTimeout(tryHook, 300); return; }
         window.verifyManagerAuth = async function () {
             const inputEl = document.getElementById('manager-auth-input');
             const err = document.getElementById('manager-auth-error');
             if (!inputEl) return;
             const val = inputEl.value.trim();
-            if (!val) {
+            inputEl.value = '';
+            if (!val || !(await window.haruCheckManagerCode(val))) {
                 if (typeof playSound === 'function') playSound('error');
+                if (val && err) err.style.display = 'block';
+                if (val && typeof speak === 'function') speak("にんしょう しっぱい し まし た");
+                inputEl.focus();
                 return;
             }
-            inputEl.disabled = true;
-            try {
-                await firebase.auth().setPersistence(firebase.auth.Auth.Persistence.SESSION).catch(() => {});
-                try {
-                    await firebase.auth().signInWithEmailAndPassword(MANAGER_AUTH_EMAIL, MANAGER_AUTH_PREFIX + val);
-                    sessionStorage.removeItem('pos_manager_auth_local');
-                } catch (e) {
-                    if (!isLocalManagerBarcode(val)) throw e;
-                    sessionStorage.setItem('pos_manager_auth_local', 'true');
-                }
-                if (typeof playSound === 'function') playSound('success');
-                if (typeof closeManagerAuth === 'function') closeManagerAuth();
-                if (typeof managerAuthDone !== 'undefined') managerAuthDone = true;
-                sessionStorage.setItem('pos_manager_auth', 'true');
-                sessionStorage.setItem('pos_manager_auth_time', Date.now().toString());
-                if (typeof updateManagerButtonState === 'function') updateManagerButtonState();
-                const apiSettings = document.getElementById('api-settings-container');
-                if (apiSettings) apiSettings.style.display = 'block';
-                if (typeof openManagerAuthTarget === 'function') {
-                    openManagerAuthTarget(typeof managerAuthTarget !== 'undefined' ? managerAuthTarget : 'home');
-                }
-                if (typeof speak === 'function') speak("店長認証成功しました");
-            } catch (e) {
-                if (typeof playSound === 'function') playSound('error');
-                if (err) err.style.display = 'block';
-                if (typeof speak === 'function') speak("にんしょう しっぱい し まし た");
-                console.warn('店長認証に失敗しました:', (e && e.code) || e);
-            } finally {
-                inputEl.disabled = false;
-                inputEl.value = '';
-                inputEl.focus();
+            if (typeof playSound === 'function') playSound('success');
+            if (typeof closeManagerAuth === 'function') closeManagerAuth();
+            if (typeof managerAuthDone !== 'undefined') managerAuthDone = true;
+            sessionStorage.setItem('pos_manager_auth', 'true');
+            sessionStorage.setItem('pos_manager_auth_time', Date.now().toString());
+            if (typeof updateManagerButtonState === 'function') updateManagerButtonState();
+            const apiSettings = document.getElementById('api-settings-container');
+            if (apiSettings) apiSettings.style.display = 'block';
+            if (typeof openManagerAuthTarget === 'function') {
+                openManagerAuthTarget(typeof managerAuthTarget !== 'undefined' ? managerAuthTarget : 'home');
             }
+            if (typeof speak === 'function') speak("店長認証成功しました");
         };
     }
     tryHook();
 })();
-(function overrideLockManagerAuth() {
+(function hardenIsManagerAuthorized() {
     function tryHook() {
-        if (typeof lockManagerAuth !== 'function' || !isFirebaseAuthReady()) {
-            setTimeout(tryHook, 300);
-            return;
-        }
-        const originalLock = lockManagerAuth;
-        window.lockManagerAuth = function (...args) {
-            const user = firebase.auth().currentUser;
-            if (user) {
-                firebase.auth().signOut()
-                    .catch(() => {})
-                    .finally(() => {
-                        if (typeof ensureAnonymousAuthForBackup === 'function') ensureAnonymousAuthForBackup();
-                    });
-            }
-            return originalLock.apply(this, args);
+        if (typeof isManagerAuthorized !== 'function') { setTimeout(tryHook, 300); return; }
+        window.isManagerAuthorized = function () {
+            return sessionStorage.getItem('pos_manager_auth') === 'true' &&
+                Date.now() - Number(sessionStorage.getItem('pos_manager_auth_time')) < MANAGER_SESSION_MAX_MS;
         };
     }
     tryHook();
 })();
-const MANAGER_FIREBASE_SESSION_MAX_MS = 5 * 60 * 1000;
+// 操作がないまま5分たったら、自動でロックする
 setInterval(() => {
-    if (!isFirebaseAuthReady()) return;
-    const user = firebase.auth().currentUser;
-    if (!user || user.isAnonymous !== false) return;
-    const isDone = (typeof managerAuthDone !== 'undefined' && managerAuthDone) ||
-        sessionStorage.getItem('pos_manager_auth') === 'true';
-    const lastSignInMs = (user.metadata && user.metadata.lastSignInTime) ? new Date(user.metadata.lastSignInTime).getTime() : 0;
-    const realElapsedMs = lastSignInMs ? (Date.now() - lastSignInMs) : Infinity;
-    // 最後に操作した時から数える
-    const lastUseMs = Number(sessionStorage.getItem('pos_manager_auth_time')) || 0;
-    const isReallyExpiredByFirebase = Math.min(realElapsedMs, Date.now() - lastUseMs) > MANAGER_FIREBASE_SESSION_MAX_MS;
-    if (!isDone || isReallyExpiredByFirebase) {
-        firebase.auth().signOut()
-            .catch(() => {})
-            .finally(() => {
-                if (typeof managerAuthDone !== 'undefined') managerAuthDone = false;
-                sessionStorage.removeItem('pos_manager_auth');
-                sessionStorage.removeItem('pos_manager_auth_time');
-                if (typeof updateManagerButtonState === 'function') updateManagerButtonState();
-                const apiSettings = document.getElementById('api-settings-container');
-                if (apiSettings) apiSettings.style.display = 'none';
-                if (typeof ensureAnonymousAuthForBackup === 'function') ensureAnonymousAuthForBackup();
-            });
-    }
+    if (sessionStorage.getItem('pos_manager_auth') !== 'true') return;
+    if (Date.now() - Number(sessionStorage.getItem('pos_manager_auth_time')) <= MANAGER_SESSION_MAX_MS) return;
+    if (typeof managerAuthDone !== 'undefined') managerAuthDone = false;
+    sessionStorage.removeItem('pos_manager_auth');
+    sessionStorage.removeItem('pos_manager_auth_time');
+    if (typeof updateManagerButtonState === 'function') updateManagerButtonState();
+    const apiSettings = document.getElementById('api-settings-container');
+    if (apiSettings) apiSettings.style.display = 'none';
 }, 30 * 1000);
-// 認証が有効なうちに操作したら、そこから5分に延長する（切れた後は延長しない）
 ['pointerdown', 'keydown'].forEach(function (type) {
     document.addEventListener(type, function () {
         if (sessionStorage.getItem('pos_manager_auth') !== 'true') return;
         const last = Number(sessionStorage.getItem('pos_manager_auth_time')) || 0;
-        if (Date.now() - last < MANAGER_FIREBASE_SESSION_MAX_MS) sessionStorage.setItem('pos_manager_auth_time', String(Date.now()));
+        if (Date.now() - last < MANAGER_SESSION_MAX_MS) sessionStorage.setItem('pos_manager_auth_time', String(Date.now()));
     }, true);
 });
-(function hardenIsManagerAuthorized() {
-    function tryHook() {
-        if (typeof isManagerAuthorized !== 'function' || !isFirebaseAuthReady()) {
-            setTimeout(tryHook, 300);
-            return;
-        }
-        const originalIsManagerAuthorized = isManagerAuthorized;
-        window.isManagerAuthorized = function () {
-            if (sessionStorage.getItem('pos_manager_auth_local') === 'true') {
-                return sessionStorage.getItem('pos_manager_auth') === 'true' &&
-                    Date.now() - Number(sessionStorage.getItem('pos_manager_auth_time')) < MANAGER_FIREBASE_SESSION_MAX_MS;
-            }
-            if (!originalIsManagerAuthorized()) return false;
-            const user = firebase.auth().currentUser;
-            if (!user || user.isAnonymous !== false) return false;
-            if (user.email !== MANAGER_AUTH_EMAIL) return false;
-            return true;
-        };
-    }
-    tryHook();
-})();
-async function changeManagerPassword() {
-    const currentInputEl = document.getElementById('manager-current-barcode-input');
-    const inputEl = document.getElementById('manager-new-barcode-input');
-    if (!inputEl || !currentInputEl) return;
-    const currentVal = currentInputEl.value.trim();
-    const val = inputEl.value.trim();
-    if (!/^[0-9]{4,}$/.test(currentVal)) {
-        if (typeof playSound === 'function') playSound('error');
-        if (typeof showCustomConfirm === 'function') {
-            showCustomConfirm("確認のため、現在の店長バーコードを数字で入力してください。", "げんざい の ばーこーど を にゅうりょく し て ください。", () => {}, false);
-        }
-        return;
-    }
-    if (!/^[0-9]{4,}$/.test(val)) {
-        if (typeof playSound === 'function') playSound('error');
-        if (typeof showCustomConfirm === 'function') {
-            showCustomConfirm("新しいバーコードは数字4桁以上で入力してください。", "すうじ で にゅうりょく し て ください。", () => {}, false);
-        }
-        return;
-    }
-    if (!isFirebaseAuthReady() || !firebase.auth().currentUser) {
-        if (typeof playSound === 'function') playSound('error');
-        if (typeof showCustomConfirm === 'function') {
-            showCustomConfirm("バーコードの変更には、店長認証がお済みの状態である必要があります。", "てんちょう にんしょう が ひつよう です。", () => {}, false);
-        }
-        return;
-    }
-    try {
-        const credential = firebase.auth.EmailAuthProvider.credential(MANAGER_AUTH_EMAIL, MANAGER_AUTH_PREFIX + currentVal);
-        await firebase.auth().currentUser.reauthenticateWithCredential(credential);
-        await firebase.auth().currentUser.updatePassword(MANAGER_AUTH_PREFIX + val);
-        currentInputEl.value = '';
-        inputEl.value = '';
-        if (typeof playSound === 'function') playSound('success');
-        if (typeof showCustomConfirm === 'function') {
-            showCustomConfirm("店長認証バーコードを変更しました。次回からは新しいバーコードで認証してください。", "ばーこーど を へんこう し まし た。", () => {}, false);
-        }
-    } catch (err) {
-        if (typeof playSound === 'function') playSound('error');
-        if (err && (err.code === 'auth/wrong-password' || err.code === 'auth/invalid-credential' || err.code === 'auth/invalid-login-credentials')) {
-            if (typeof showCustomConfirm === 'function') {
-                showCustomConfirm("現在の店長バーコードが正しくありません。", "げんざい の ばーこーど が ちがい ます。", () => {}, false);
-            }
-        } else if (err && err.code === 'auth/requires-recent-login') {
-            if (typeof showCustomConfirm === 'function') {
-                showCustomConfirm(
-                    "セキュリティのため、変更前にもう一度店長認証が必要です。「店長ロック」→もう一度「店長認証」をしてから、再度お試しください。",
-                    "もう いちど てんちょう にんしょう を し て ください。",
-                    () => {}, false
-                );
-            }
-        } else {
-            console.warn('店長認証バーコードの変更に失敗しました:', err);
-            if (typeof showCustomConfirm === 'function') {
-                showCustomConfirm("バーコードの変更に失敗しました。", "へんこう に しっぱい し まし た。", () => {}, false);
-            }
-        }
-    }
-}
+// 以前の版でログインしたままの共通アカウントは、ログアウトする
+window.addEventListener('load', function () {
+    if (typeof firebase === 'undefined' || typeof firebase.auth !== 'function') return;
+    firebase.auth().onAuthStateChanged(function (user) {
+        if (user && user.email === 'manager@haru-pos.local') firebase.auth().signOut().catch(() => {});
+    });
+});
 });
 /* ===================== firebase-image-storage.js ===================== */
 haruBundle.add("firebase-image-storage.js", function () {
@@ -30346,4 +30189,79 @@ function haruExtraStats(list) {
   }
   if (document.readyState === 'complete') hook();
   else window.addEventListener('load', hook);
+})();
+
+/* ===================== 開いた直後は、業務終了かどうかを確認し終わるまで操作させない ===================== */
+(function () {
+  var NODE = 'business_state', box = null, done = false;
+
+  function needed() {
+    // データ用コードでつないでいる端末だけ。終了画面がもう出ている時・オフラインの時は不要
+    return !!localStorage.getItem('pos_sync_code') && navigator.onLine &&
+      localStorage.getItem('pos_business_closed') !== 'true';
+  }
+  function finish() {
+    if (done) return;
+    done = true;
+    if (box) box.remove();
+    box = null;
+  }
+  function show() {
+    box = document.createElement('div');
+    box.id = 'haru-state-wait';
+    box.style.cssText = 'position:fixed;inset:0;z-index:2147482000;background:#263238;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center';
+    box.innerHTML = '<p style="font-size:22px;font-weight:bold;margin:0">業務の状態を確認しています…</p>' +
+      '<p style="margin:0">ほかの端末で業務を終了していないか調べています。</p>' +
+      '<div style="display:none"><p>確認できません。通信をご確認ください。<br>急ぐ場合は、店長バーコードを読み取ってください。</p>' +
+      '<input type="password" autocomplete="off" placeholder="店長用バーコード" style="font-size:18px;padding:10px;text-align:center;color:#222;background:#fff;border-radius:8px;border:0"></div>';
+    document.body.appendChild(box);
+    var input = box.querySelector('input');
+    input.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter' || !window.haruCheckManagerCode) return;
+      e.preventDefault();
+      window.haruCheckManagerCode(input.value).then(function (ok) {
+        input.value = '';
+        if (ok) finish();
+      });
+    });
+    setTimeout(function () {
+      if (done || !box) return;
+      box.querySelector('div').style.display = 'block';
+      input.focus();
+    }, 15000);
+  }
+  // 確認中は、バーコードリーダーなどのキー操作が後ろの画面に届かないようにする
+  window.addEventListener('keydown', function (e) {
+    if (!box || done || document.getElementById('haru-auth')) return;
+    if (e.target && box.contains(e.target)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }, true);
+  function check() {
+    if (done) return;
+    if (!navigator.onLine) { finish(); return; }
+    var sync = window.PosSync;
+    if (!sync || !sync.isReady || !sync.isReady() || !sync.getBaseRef()) { setTimeout(check, 200); return; }
+    sync.getBaseRef().child(NODE).once('value').then(function (snap) {
+      var v = snap && snap.val();
+      return v && v.d ? sync.decryptJson(v.d) : null;
+    }).then(function (state) {
+      // この端末のほうが新しい操作（再開など）をしていれば、古い「終了」は使わない
+      var localT = Number(localStorage.getItem('pos_sync_business_state_t')) || 0;
+      if (state && state.closed && !(state.t < localT)) {
+        localStorage.setItem('pos_business_closed', 'true');
+        localStorage.setItem('haru_closed_at', String(state.t));
+        if (typeof checkBusinessStatus === 'function') checkBusinessStatus();
+      }
+      finish();
+    }).catch(function (e) {
+      console.warn('[業務状態] 確認に失敗しました:', e);
+      setTimeout(check, 2000);
+    });
+  }
+  document.addEventListener('DOMContentLoaded', function () {
+    if (!needed()) return;
+    show();
+    check();
+  });
 })();
