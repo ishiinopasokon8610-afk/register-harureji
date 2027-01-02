@@ -5956,6 +5956,8 @@ function resetCallNumberCounter() {
                         historyList[0].callNumber = num;
                         localStorage.setItem('pos_history', JSON.stringify(historyList));
                         if (typeof window.haruPosBackupNow === 'function') window.haruPosBackupNow();
+                        // レシートは番号が決まる前に作られるので、ここで番号を書き足す
+                        if (typeof appendCallNumberToReceipt === 'function') appendCallNumberToReceipt();
                         announceCallNumber(num);
                         syncCallNumberIntoOrderDisplay(historyList[0], num);
                     }
@@ -12366,7 +12368,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.152';
+const APP_VERSION = 'v3.0.153';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -30472,9 +30474,18 @@ function haruExtraStats(list) {
     }
     return list.sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'ja'); });
   }
+  var filled = ''; // 「全レジの合計を入れる」を押した時点のデータ
+  // 合算の欄を開いている間は、全レジの合計を入れるまで過不足を隠す
+  function toggleDiff() {
+    var block = $('haru-drawer-block'), diff = $('diff-display');
+    if (!block || !diff) return;
+    var hide = block.querySelector('details').open && filled !== JSON.stringify(entries());
+    diff.parentNode.style.display = hide ? 'none' : '';
+  }
   function render() {
     var block = $('haru-drawer-block');
     if (!block) return;
+    toggleDiff();
     var ul = block.querySelector('ul'), list = entries(), sum = 0;
     var view = JSON.stringify(list);
     if (ul.dataset.view === view) return;
@@ -30514,6 +30525,8 @@ function haruExtraStats(list) {
       if (el) el.value = list.reduce(function (n, v) { return n + (Number(v.counts[u]) || 0); }, 0) || '';
     });
     if (typeof calculateEndCash === 'function') calculateEndCash();
+    filled = JSON.stringify(list);
+    toggleDiff();
     say(list.length + '台分の枚数を入れました');
   }
   function start() {
@@ -30538,7 +30551,11 @@ function haruExtraStats(list) {
     var buttons = block.querySelectorAll('button');
     buttons[0].onclick = send;
     buttons[1].onclick = fill;
-    setInterval(function () { if (screen.classList.contains('active')) render(); }, 1500);
+    block.querySelector('details').addEventListener('toggle', toggleDiff);
+    setInterval(function () {
+      if (screen.classList.contains('active')) render();
+      else filled = ''; // 画面を開き直すと枚数が空になるので、集め直し
+    }, 1500);
   }
   document.addEventListener('DOMContentLoaded', start);
 })();
