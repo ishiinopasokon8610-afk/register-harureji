@@ -1766,7 +1766,7 @@ async function saveReceiptAsImage() {
         link.click();
 
         if (typeof playSound === 'function') playSound('success');
-        if (typeof speak === 'function') speak("画像 を ほぞangし まし た");
+        if (typeof speak === 'function') speak("画像 を ほぞんし まし た");
         closeReceiptPrintModal();
 
     } catch (err) {

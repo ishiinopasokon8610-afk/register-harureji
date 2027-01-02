@@ -667,7 +667,7 @@ function resizeImageFileToDataUrl(file, maxWidth, quality) {
                 applyHomeBg();
                 if (typeof playSound === 'function') playSound('success');
                 if (typeof showCustomConfirm === 'function') {
-                    showCustomConfirm('ホーム画面の背景を保存しました！', 'ほーむがめん の はいけい を ほぞん し まし た', () => {}, false);
+                    showCustomConfirm('ホーム画面の背景を保存しました！', 'ホーム画面の背景を保存しました', () => {}, false);
                 }
             } catch (e) {
                 console.warn('背景画像の圧縮・保存に失敗しました:', e);
@@ -695,7 +695,7 @@ function resizeImageFileToDataUrl(file, maxWidth, quality) {
                 applyShopLogo();
                 if (typeof playSound === 'function') playSound('success');
                 if (typeof showCustomConfirm === 'function') {
-                    showCustomConfirm('お店のロゴ画像を保存しました！', 'ろご がぞう を ほぞん し まし た', () => {}, false);
+                    showCustomConfirm('お店のロゴ画像を保存しました！', 'ロゴ画像を保存しました', () => {}, false);
                 }
             } catch (e) {
                 console.warn('ロゴ画像の圧縮・保存に失敗しました:', e);
@@ -1441,7 +1441,7 @@ function uploadCheckoutCompleteImage(event) {
                 if (typeof window.haruPosBackupNow === 'function') window.haruPosBackupNow();
                 if (typeof playSound === 'function') playSound('success');
                 if (typeof showCustomConfirm === 'function') {
-                    showCustomConfirm("お会計完了時の表示画像を保存しました。", "がぞう を ほぞん し まし た。", () => {}, false);
+                    showCustomConfirm("お会計完了時の表示画像を保存しました。", "画像を保存しました。", () => {}, false);
                 }
             } else {
                 console.warn('画像の保存に失敗しました（容量オーバーの可能性）:', lastErr);
@@ -5356,7 +5356,8 @@ function injectReceiptNoColumn() {
     Array.from(tbody.children).forEach((tr, i) => {
         if (tr.querySelector('td[colspan]')) return;
         if (tr.querySelector('.receipt-no-cell')) return;
-        const rec = historyList[i];
+        const check = tr.querySelector('.hist-check'); // 絞り込み中でもずれないように、IDで探す
+        const rec = check && historyList.find(r => String(r.id) === check.value);
         if (!rec) return;
         const td = document.createElement('td');
         td.className = 'receipt-no-cell';
@@ -12365,7 +12366,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.151';
+const APP_VERSION = 'v3.0.152';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -18296,7 +18297,7 @@ function performCloseBusiness(diff) {
         });
     }
     if (typeof playSound === 'function') playSound('success');
-    if (typeof speak === 'function') speak("ほんじつ の ぎょうむ は しゅうりょく し まし た。 レシート を ほぞん し まし た");
+    if (typeof speak === 'function') speak("本日の業務は終了しました。レシートを保存しました");
 }
 function checkBusinessStatus() {
     const isClosedStr = localStorage.getItem('pos_business_closed');
@@ -30233,7 +30234,7 @@ function haruExtraStats(list) {
   }
   function announce() {
     if (localStorage.getItem('pos_business_closed') === 'true' && typeof speak === 'function') {
-      speak('ほんじつ の ぎょうむ を しゅうりょう し まし た');
+      speak('本日の業務を終了しました');
     }
   }
   function finish() {
@@ -30592,4 +30593,38 @@ function haruExtraStats(list) {
       var c = document.getElementById(ID); if (c) c.remove();
     }
   }, 300);
+})();
+
+/* ===================== 他の端末の業務終了・開始を、読み込み直さなくても反映する（3秒ごとの確認） ===================== */
+(function () {
+  var busy = false;
+  function num(k) { return Number(localStorage.getItem(k)) || 0; }
+  function check() {
+    var sync = window.PosSync;
+    if (busy || !sync || !sync.isReady || !sync.isReady() || !sync.getBaseRef()) return;
+    busy = true;
+    sync.getBaseRef().child('business_state').once('value').then(function (snap) {
+      var v = snap && snap.val();
+      return v && v.d ? sync.decryptJson(v.d) : null;
+    }).then(function (s) {
+      if (!s || typeof s.closed !== 'boolean' || s.t < num('pos_sync_business_state_t')) return;
+      if (s.closed === (localStorage.getItem('pos_business_closed') === 'true')) return;
+      // この端末で後から開始・終了した分は、上書きしない
+      if (s.t <= num(s.closed ? 'haru_opened_at' : 'haru_closed_at')) return;
+      if (s.closed) localStorage.setItem('pos_business_closed', 'true');
+      else localStorage.removeItem('pos_business_closed');
+      localStorage.setItem(s.closed ? 'haru_closed_at' : 'haru_opened_at', String(s.t));
+      localStorage.setItem('pos_sync_business_state_t', String(s.t));
+      if (typeof s.startCash === 'number') localStorage.setItem('pos_start_cash', String(s.startCash));
+      if (s.diff) localStorage.setItem('pos_last_close_diff', JSON.stringify(s.diff));
+      else localStorage.removeItem('pos_last_close_diff');
+      console.log('[業務状態] 定期確認で反映しました:', s.closed ? '終了' : '開始');
+      if (typeof checkBusinessStatus === 'function') checkBusinessStatus();
+    }).catch(function (e) {
+      console.warn('[業務状態] 定期確認に失敗しました:', e);
+    }).then(function () { busy = false; });
+  }
+  setInterval(check, 3000);
+  window.addEventListener('online', check);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) check(); });
 })();

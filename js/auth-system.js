@@ -10,16 +10,9 @@ let currentHistoryViewer = null;
 // ------------------------------------------
 
 // 店長認証済みかどうかの判定。
-// 【注意】以前はここを「sessionStorage の pos_manager_auth フラグが 'true' かどうか」
-// だけで判定している箇所が複数あった。これだと本物のバーコードを知らない人でも、
-// ブラウザの検証（devtools）コンソールを開いて
-//   sessionStorage.setItem('pos_manager_auth', 'true')
-// と1行打ち込むだけで、店長権限が必要な画面（履歴削除・タイムカード削除など）を
-// 突破できてしまっていた。
-// これを防ぐため、ローカルのフラグに加えて「Firebase Authに“匿名ではなく”
-// 実際にサインインしているか」も必ず一緒に確認する。firebase.auth().currentUser は
-// 本物の店長バーコード（＝Firebaseのパスワード）で認証しない限り手に入らないため、
-// devtoolsで変数やsessionStorageの値を書き換えるだけでは突破できない。
+// 【注意】実際には bundle.js 側でこの関数が上書きされ、sessionStorage の認証フラグと
+// 認証した時刻で判定している（オフライン時は未認証扱い）。開発者ツールで値を書き換えられる人には
+// 回避されるので、これだけで安全とは考えないこと。
 function isManagerAuthorized() {
     const hasLocalFlag = (typeof managerAuthDone !== 'undefined' && managerAuthDone) || sessionStorage.getItem('pos_manager_auth') === 'true';
     if (!hasLocalFlag) return false;
@@ -184,6 +177,7 @@ function openManagerAuthTarget(target) {
             renderTimecardTable();
             openTimecardEditModal();
         } else if (target === 'history') {
+            currentHistoryViewer = 'manager'; // 前に見た担当者の絞り込みを残さない
             showScreen('history-screen');
             renderHistory();
         } else if (target === 'discount') {
@@ -899,7 +893,7 @@ function uploadShopLogo(event) {
         applyShopLogo();
         if (typeof playSound === 'function') playSound('success');
         if (typeof showCustomConfirm === 'function') {
-            showCustomConfirm("お店のロゴ画像を保存しました！", "ろご がぞう を ほぞん し まし た", () => {}, false);
+            showCustomConfirm("お店のロゴ画像を保存しました！", "ロゴ画像を保存しました", () => {}, false);
         }
     };
     reader.readAsDataURL(file);
@@ -937,7 +931,7 @@ function uploadHomeBg(event) {
         applyHomeBg();
         if (typeof playSound === 'function') playSound('success');
         if (typeof showCustomConfirm === 'function') {
-            showCustomConfirm("ホーム画面の背景を保存しました！", "ほーむがめん の はいけい を ほぞん し まし た", () => {}, false);
+            showCustomConfirm("ホーム画面の背景を保存しました！", "ホーム画面の背景を保存しました", () => {}, false);
         }
     };
     reader.readAsDataURL(file);
@@ -1157,6 +1151,24 @@ function exportHistorycsv() {
         }
     }
 }
+
+// 履歴画面を離れた時と店長ロックがかかった時は、「店長として閲覧中」を解除する
+// （担当者の絞り込みは、全員分が見えてしまわないように残す）
+(function resetManagerViewer() {
+    let wasOpen = false;
+    let wasAuthed = false;
+    setInterval(() => {
+        const screen = document.getElementById('history-screen');
+        const open = !!screen && screen.classList.contains('active');
+        const authed = typeof managerAuthDone !== 'undefined' && !!managerAuthDone;
+        if (currentHistoryViewer === 'manager' && ((wasOpen && !open) || (wasAuthed && !authed))) {
+            currentHistoryViewer = null;
+            if (open) renderHistory(); // 削除・保存ボタンを隠す
+        }
+        wasOpen = open;
+        wasAuthed = authed;
+    }, 300);
+})();
 
 // ------------------------------------------
 // 起動時の初期化処理
