@@ -829,13 +829,7 @@ function applyImportedDataObject(dataObj, options) {
     if (dataObj.startCash !== undefined && dataObj.startCash !== '') {
         localStorage.setItem('pos_start_cash', dataObj.startCash);
     }
-    if (dataObj.businessClosed !== undefined) {
-        if (dataObj.businessClosed) {
-            localStorage.setItem('pos_business_closed', dataObj.businessClosed);
-        } else {
-            localStorage.removeItem('pos_business_closed');
-        }
-    }
+    // 業務終了の状態はバックアップから戻さない（古い「終了」で上書きしないため。専用の同期で伝わる）
     if (dataObj.receiptFooterText !== undefined) {
         localStorage.setItem('pos_receipt_footer_text', dataObj.receiptFooterText);
     }

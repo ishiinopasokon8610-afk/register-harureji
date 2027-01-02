@@ -12365,7 +12365,7 @@ html, body { overflow-x: hidden; }
 });
 /* ===================== update-notification-system.js ===================== */
 haruBundle.add("update-notification-system.js", function () {
-const APP_VERSION = 'v3.0.150';
+const APP_VERSION = 'v3.0.151';
 function getSelfScriptUrl() {
     const scripts = document.getElementsByTagName('script');
     for (let i = 0; i < scripts.length; i++) {
@@ -18005,6 +18005,7 @@ function confirmStartBusiness() {
     const totalStartCash = calculateStartCash();
     localStorage.setItem('pos_start_cash', totalStartCash);
     localStorage.removeItem('pos_business_closed');
+    localStorage.setItem('haru_opened_at', String(Date.now()));
     isBusinessClosed = false;
     const overlay = document.getElementById('business-closed-overlay');
     if (overlay) {
@@ -18022,12 +18023,8 @@ function openSalesMgmtScreen() {
     calculateSystemTotals();
     document.querySelectorAll('.end-cash-input').forEach(input => input.value = '');
     document.querySelectorAll('#sales-mgmt-screen .cash-row-subtotal').forEach(el => el.innerText = '¥0');
-    const endTotalEl0 = document.getElementById('end-total-display');
-    if (endTotalEl0) endTotalEl0.innerText = '¥0';
-    const diffEl0 = document.getElementById('diff-display');
-    if (diffEl0) { diffEl0.innerText = '¥0'; diffEl0.style.color = '#333'; }
-    const logoutBtn = document.getElementById('btn-close-business');
-    if (logoutBtn) logoutBtn.disabled = true;
+// 開いた時点の本当の過不足を出す（0円と見せない）。終了ボタンは最初から押せる
+    calculateEndCash();
     if (typeof speak === 'function') speak("うりあげ かんり 画面 です。 げんきん を 数え て 入力 し て ください");
 }
 function salesRecordDate(item) {
@@ -18322,6 +18319,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (!d) return;
                 if (d.senderId && typeof SYNC_DEVICE_ID !== 'undefined' && d.senderId === SYNC_DEVICE_ID) return;
                 if (d.status === 'closed') {
+                    if (d.time && d.time < Number(localStorage.getItem('haru_opened_at') || 0)) return; // 再開より前の古いお知らせ
                     localStorage.setItem('pos_business_closed', 'true');
                     if (typeof d.diff === 'number' && d.diff !== 0) {
                         localStorage.setItem('pos_last_close_diff', JSON.stringify({
@@ -30285,6 +30283,14 @@ function haruExtraStats(list) {
         localStorage.setItem('pos_business_closed', 'true');
         localStorage.setItem('haru_closed_at', String(state.t));
         if (typeof checkBusinessStatus === 'function') checkBusinessStatus();
+      } else if (state && state.closed === false) {
+        localStorage.setItem('haru_opened_at', String(state.t));
+        // この端末で、それより後に業務終了していなければ開ける
+        if (state.t > Number(localStorage.getItem('haru_closed_at') || 0)) {
+          localStorage.removeItem('pos_business_closed');
+          if (typeof state.startCash === 'number') localStorage.setItem('pos_start_cash', String(state.startCash));
+          if (typeof checkBusinessStatus === 'function') checkBusinessStatus();
+        }
       }
       finish();
     }).catch(function (e) {
@@ -30295,7 +30301,7 @@ function haruExtraStats(list) {
   window.addEventListener('load', function () { loaded = true; });
   document.addEventListener('DOMContentLoaded', function () {
     var o = overlayEl();
-    var need = !!localStorage.getItem('pos_sync_code') && navigator.onLine && localStorage.getItem('pos_business_closed') !== 'true';
+    var need = !!localStorage.getItem('pos_sync_code') && navigator.onLine;
     if (!need || !o) { window.addEventListener('load', function () { setTimeout(announce, 500); }); return; }
     waiting = true;
     observer = new MutationObserver(keepShown);
@@ -30438,4 +30444,152 @@ function haruExtraStats(list) {
   window.addEventListener('load', function () {
     setTimeout(function () { wrap('completeTransaction'); wrap('finalizeRefundDeletion'); }, 800); // やり直しの仕組みの後に差し込む
   });
+})();
+
+/* ===================== レジが何台もある時：レジごとに数えた現金を自動で合算 ===================== */
+(function () {
+  var PREFIX = 'pos_drawer_', ID_KEY = 'haru_stock_device', NAME_KEY = 'haru_drawer_name';
+  var UNITS = [10000, 5000, 1000, 500, 100, 50, 10, 5, 1];
+
+  function $(id) { return document.getElementById(id); }
+  function deviceId() {
+    var id = localStorage.getItem(ID_KEY);
+    if (!id) { id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8); localStorage.setItem(ID_KEY, id); }
+    return id;
+  }
+  function say(t) { if (typeof showToastAnimation === 'function') showToastAnimation(t); }
+  // 今日、前の業務終了より後に送られた分だけ
+  function entries() {
+    var today = new Date().toLocaleDateString('ja-JP'), closedAt = Number(localStorage.getItem('haru_closed_at') || 0), list = [];
+    for (var i = 0; i < localStorage.length; i++) {
+      var k = localStorage.key(i);
+      if (!k || k.indexOf(PREFIX) !== 0) continue;
+      try {
+        var v = JSON.parse(localStorage.getItem(k));
+        if (v && v.date === today && v.at > closedAt) { v.key = k; list.push(v); }
+      } catch (e) {}
+    }
+    return list.sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'ja'); });
+  }
+  function render() {
+    var block = $('haru-drawer-block');
+    if (!block) return;
+    var ul = block.querySelector('ul'), list = entries(), sum = 0;
+    var view = JSON.stringify(list);
+    if (ul.dataset.view === view) return;
+    ul.dataset.view = view;
+    ul.textContent = '';
+    list.forEach(function (v) {
+      sum += v.total;
+      var li = document.createElement('li'), del = document.createElement('button');
+      li.textContent = '✅ ' + v.name + '：¥' + v.total.toLocaleString() + ' ';
+      del.type = 'button'; del.textContent = '取り消す';
+      del.onclick = function () { localStorage.setItem(v.key, JSON.stringify({ at: 0 })); render(); };
+      li.appendChild(del);
+      ul.appendChild(li);
+    });
+    block.querySelector('strong').textContent = list.length + '台分の合計 ¥' + sum.toLocaleString();
+  }
+  function send() {
+    var counts = {}, total = 0, typed = false;
+    UNITS.forEach(function (u) {
+      var el = $('end-' + u), n = el ? Math.max(0, parseInt(el.value, 10) || 0) : 0;
+      if (el && el.value !== '') typed = true;
+      counts[u] = n; total += u * n;
+    });
+    if (!typed) { say('先に、このレジの枚数を入れてください'); return; }
+    var name = $('haru-drawer-name').value.trim() || 'レジ';
+    localStorage.setItem(NAME_KEY, name);
+    localStorage.setItem(PREFIX + deviceId(), JSON.stringify({ name: name, date: new Date().toLocaleDateString('ja-JP'), at: Date.now(), counts: counts, total: total }));
+    if (typeof playSound === 'function') playSound('success');
+    say(name + 'の ¥' + total.toLocaleString() + ' を送りました');
+    render();
+  }
+  function fill() {
+    var list = entries();
+    if (!list.length) { say('まだどのレジからも送られていません'); return; }
+    UNITS.forEach(function (u) {
+      var el = $('end-' + u);
+      if (el) el.value = list.reduce(function (n, v) { return n + (Number(v.counts[u]) || 0); }, 0) || '';
+    });
+    if (typeof calculateEndCash === 'function') calculateEndCash();
+    say(list.length + '台分の枚数を入れました');
+  }
+  function start() {
+    var screen = $('sales-mgmt-screen'), first = $('end-10000');
+    if (!screen || !first || $('haru-drawer-block')) return;
+    var block = document.createElement('div');
+    block.id = 'haru-drawer-block';
+    block.className = 'migration-block';
+    block.style.cssText = 'margin:8px 0;padding:6px 12px;text-align:left';
+    var btn = 'padding:12px 16px;font-size:16px;font-weight:bold;border:0;border-radius:8px;color:#fff;cursor:pointer;margin:4px 6px 4px 0;';
+    block.innerHTML = '<details><summary style="font-size:16px;font-weight:bold;cursor:pointer;padding:4px 0">🧮 レジが何台もあるとき</summary>' +
+      '<p style="margin:0 0 6px">①各レジで下の枚数を数えて「送る」 ②最後に1台で「合計を入れる」（準備金は全レジ分の合計です）</p>' +
+      '<label>このレジの名前：<input id="haru-drawer-name" type="text" placeholder="例：1番レジ" style="font-size:16px;padding:8px;width:9em"></label><br>' +
+      '<button type="button" style="' + btn + 'background:#1565c0">このレジの分を送る</button>' +
+      '<button type="button" style="' + btn + 'background:#2e7d32">全レジの合計を入れる</button>' +
+      '<p style="margin:6px 0"><strong></strong></p><ul style="margin:0;padding-left:1em;list-style:none;line-height:2.2"></ul></details>';
+    // 枚数を入れる欄の直前に置く
+    var area = first.parentNode;
+    while (area.parentNode && area.parentNode !== screen && !area.contains($('end-1'))) area = area.parentNode;
+    area.parentNode.insertBefore(block, area);
+    block.querySelector('#haru-drawer-name').value = localStorage.getItem(NAME_KEY) || '';
+    var buttons = block.querySelectorAll('button');
+    buttons[0].onclick = send;
+    buttons[1].onclick = fill;
+    setInterval(function () { if (screen.classList.contains('active')) render(); }, 1500);
+  }
+  document.addEventListener('DOMContentLoaded', start);
+})();
+
+/* ===================== 空席に戻したら、人数の表示も消す ===================== */
+(function () {
+  function hook() {
+    var release = window.tpFcReleaseTable;
+    if (typeof release !== 'function' || !window.haruPanels) { setTimeout(hook, 500); return; }
+    window.tpFcReleaseTable = function (num) {
+      [].concat(num).forEach(function (n) { // 合算の時は何卓かまとめて来る
+        release(Number(n));
+        window.haruPanels.set(Number(n), { people: 0, bill: false, welcome: 0 });
+      });
+      if (typeof refreshTouchPanelTableGridIfVisible === 'function') refreshTouchPanelTableGridIfVisible();
+    };
+  }
+  window.addEventListener('load', hook);
+})();
+
+/* ===================== お客様用の画面を開いた時の「端末のロック」の注意（伝票では出さない） ===================== */
+(function () {
+  var KEY = 'haru_device_lock_notice', ID = 'haru-device-lock-notice';
+  var started = Date.now();
+  function visible(id) {
+    var e = document.getElementById(id);
+    return !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
+  }
+  function inUse() {
+    if (visible('touch-panel-overlay') && !window.haruBill) return true; // haruBill = 伝票
+    return visible('self-checkout-root') || visible('ticket-machine-root') || visible('seat-guide-overlay');
+  }
+  function show() {
+    if (document.getElementById(ID)) return;
+    var c = document.createElement('div');
+    c.id = ID;
+    c.style.cssText = 'position:fixed;inset:0;z-index:2147483550;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;padding:16px';
+    c.innerHTML = '<div role="alertdialog" aria-label="端末のロックについて" style="background:#fff;color:#1c2430;border-radius:16px;padding:24px;max-width:420px;width:100%;max-height:100%;overflow:auto;text-align:center;box-sizing:border-box">' +
+      '<div style="font-size:40px">🔒</div><h3 style="margin:8px 0;font-size:20px">端末のロックについて</h3>' +
+      '<p style="font-size:16px;line-height:1.8;margin:0 0 16px;text-align:left">画面のロックは、端末を直接さわれる詳しい人なら回避できます。お客さんに使わせる端末は、アプリ固定などをしてください。</p>' +
+      '<button type="button" style="width:100%;border:0;border-radius:10px;padding:14px;font-size:18px;font-weight:800;background:#1565c0;color:#fff">確認しました</button></div>';
+    c.querySelector('button').onclick = function () { c.remove(); };
+    document.body.appendChild(c);
+  }
+  setInterval(function () {
+    if (!document.body) return;
+    if (inUse()) {
+      // 開いた時に1回だけ（再読み込みで復元された時は、お客様の前に出さない）
+      if (!sessionStorage.getItem(KEY)) { sessionStorage.setItem(KEY, '1'); show(); }
+    } else if (Date.now() - started > 8000) { // 読み込み直後は画面の復元を待つ
+      sessionStorage.removeItem(KEY);
+      var c = document.getElementById(ID); if (c) c.remove();
+    }
+  }, 300);
 })();
